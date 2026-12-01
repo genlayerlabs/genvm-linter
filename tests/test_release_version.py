@@ -20,9 +20,7 @@ SPEC.loader.exec_module(release_version)
         ("0.11.1rc2", "0.11.1-rc.2", "v0.11-dev", True),
     ],
 )
-def test_release_version_normalizes_pep440_rc_spellings(
-    raw, normalized, branch, is_prerelease
-):
+def test_release_version_normalizes_pep440_rc_spellings(raw, normalized, branch, is_prerelease):
     version = release_version.parse_release_version(raw)
 
     assert version.normalized == normalized
@@ -57,6 +55,6 @@ def test_release_version_rejects_non_rc_or_noncanonical_versions(version):
 
 
 def test_release_tag_and_package_version_compare_after_normalization():
-    assert release_version.main(
-        ["release_version.py", "verify-tag", "v0.11.1-rc.1", "0.11.1rc1"]
-    ) == 0
+    assert (
+        release_version.main(["release_version.py", "verify-tag", "v0.11.1-rc.1", "0.11.1rc1"]) == 0
+    )

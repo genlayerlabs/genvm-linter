@@ -43,18 +43,33 @@ Documentation = "https://docs.genlayer.com/developers/intelligent-contracts/tool
 dev = [
     # The hooks run on .python-version; pre-commit 4.7 needs 3.11
     "pre-commit==4.7.0; python_version >= '3.11'",
+    "pyright[nodejs]==1.1.414",
     "pytest==9.0.2",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/genvm_linter"]
 
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W"]
+select = ["E", "W", "F", "I", "B", "UP", "C4", "PIE", "RET", "SIM", "RUF"]
+# Black owns line length
+ignore = ["E501"]
+# The human output marks notes with it
+allowed-confusables = ["ℹ"]
+
+[tool.pyright]
+include = ["src", "tests", "support"]
+pythonVersion = "3.10"
+venvPath = "."
+venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

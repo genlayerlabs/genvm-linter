@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from .lint import LintResult, _ERROR_CODES
+from .lint import _ERROR_CODES, LintResult
 from .validate import ValidationResult
 
 
@@ -106,7 +106,9 @@ def format_json_pretty(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2)
 
 
-def format_vscode_json(lint_result: LintResult, validate_result: ValidationResult | None = None) -> str:
+def format_vscode_json(
+    lint_result: LintResult, validate_result: ValidationResult | None = None
+) -> str:
     """
     Format results for VS Code extension consumption.
 
@@ -131,35 +133,41 @@ def format_vscode_json(lint_result: LintResult, validate_result: ValidationResul
         else:
             warning_count += 1
 
-        results.append({
-            "rule_id": code,
-            "message": w.get("msg", "Unknown issue"),
-            "severity": severity,
-            "line": w.get("line", 1),
-            "column": w.get("col", 0),
-        })
+        results.append(
+            {
+                "rule_id": code,
+                "message": w.get("msg", "Unknown issue"),
+                "severity": severity,
+                "line": w.get("line", 1),
+                "column": w.get("col", 0),
+            }
+        )
 
     # Convert validation errors/warnings
     if validate_result:
         for w in validate_result.warnings:
             warning_count += 1
-            results.append({
-                "rule_id": w.get("code", "W000"),
-                "message": w.get("msg", "Validation warning"),
-                "severity": "warning",
-                "line": w.get("line", 1),
-                "column": 0,
-            })
+            results.append(
+                {
+                    "rule_id": w.get("code", "W000"),
+                    "message": w.get("msg", "Validation warning"),
+                    "severity": "warning",
+                    "line": w.get("line", 1),
+                    "column": 0,
+                }
+            )
         if not validate_result.ok:
             for e in validate_result.errors:
                 error_count += 1
-                results.append({
-                    "rule_id": e.get("code", "E000"),
-                    "message": e.get("msg", "Validation error"),
-                    "severity": "error",
-                    "line": e.get("line", 1),
-                    "column": 0,
-                })
+                results.append(
+                    {
+                        "rule_id": e.get("code", "E000"),
+                        "message": e.get("msg", "Validation error"),
+                        "severity": "error",
+                        "line": e.get("line", 1),
+                        "column": 0,
+                    }
+                )
 
     output = {
         "results": results,
@@ -169,8 +177,8 @@ def format_vscode_json(lint_result: LintResult, validate_result: ValidationResul
                 "error": error_count,
                 "warning": warning_count,
                 "info": info_count,
-            }
-        }
+            },
+        },
     }
 
     return json.dumps(output)

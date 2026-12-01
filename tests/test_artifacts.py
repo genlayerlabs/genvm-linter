@@ -6,7 +6,9 @@ import json
 import tarfile
 import urllib.error
 import zipfile
+from email.message import Message
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -16,7 +18,7 @@ from genvm_linter.validate import artifacts
 class _FakeResponse:
     """Minimal context-manager stand-in for urllib's HTTP response."""
 
-    headers = {}
+    headers: ClassVar[dict[str, str]] = {}
 
     def __init__(self, payload):
         self._payload = payload
@@ -37,24 +39,18 @@ class TestResolveVersion:
     def test_env_var_takes_precedence(self, monkeypatch):
         monkeypatch.setenv(artifacts.GENVM_VERSION_ENV, "v1.2.3")
         monkeypatch.setattr(artifacts, "list_cached_versions", lambda: ["v0.2.16"])
-        monkeypatch.setattr(
-            artifacts, "_fetch_latest_release_version", lambda: "v0.9.9"
-        )
+        monkeypatch.setattr(artifacts, "_fetch_latest_release_version", lambda: "v0.9.9")
 
         assert artifacts.resolve_version() == "v1.2.3"
 
     def test_latest_release_supersedes_a_stale_cached_version(self, monkeypatch):
         monkeypatch.delenv(artifacts.GENVM_VERSION_ENV, raising=False)
         monkeypatch.setattr(artifacts, "list_cached_versions", lambda: ["v0.6.0-rc1"])
-        monkeypatch.setattr(
-            artifacts, "_fetch_latest_release_version", lambda: "v0.6.0-rc3"
-        )
+        monkeypatch.setattr(artifacts, "_fetch_latest_release_version", lambda: "v0.6.0-rc3")
 
         assert artifacts.resolve_version() == "v0.6.0-rc3"
 
-    def test_falls_back_to_newest_cache_when_release_lookup_fails(
-        self, monkeypatch, capsys
-    ):
+    def test_falls_back_to_newest_cache_when_release_lookup_fails(self, monkeypatch, capsys):
         monkeypatch.delenv(artifacts.GENVM_VERSION_ENV, raising=False)
         monkeypatch.setattr(artifacts, "list_cached_versions", lambda: ["v0.6.0-rc1"])
 
@@ -66,11 +62,9 @@ class TestResolveVersion:
         assert artifacts.resolve_version() == "v0.6.0-rc1"
         assert "checking the local cache" in capsys.readouterr().err
 
-    def test_uses_current_fallback_when_offline_without_cache(
-        self, monkeypatch, capsys
-    ):
+    def test_uses_current_fallback_when_offline_without_cache(self, monkeypatch, capsys):
         monkeypatch.delenv(artifacts.GENVM_VERSION_ENV, raising=False)
-        monkeypatch.setattr(artifacts, "list_cached_versions", lambda: [])
+        monkeypatch.setattr(artifacts, "list_cached_versions", list)
 
         def _offline():
             raise OSError("network down")
@@ -266,7 +260,7 @@ class TestDownloadArtifacts:
 
     @staticmethod
     def _http_404(url):
-        return urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
 
     @pytest.fixture(autouse=True)
     def _no_metadata(self, monkeypatch):
@@ -346,7 +340,7 @@ def _write_tar_xz(path: Path, members: dict[str, bytes]) -> None:
 class TestDownloadMetadata:
     """Runner indexes come from the first platform archive a release ships."""
 
-    PLATFORM_ARCHIVE = {
+    PLATFORM_ARCHIVE: ClassVar[dict[str, bytes]] = {
         "bin/genvm-manager": b"binary",
         "data/manifest.yaml": b"executor_versions: {}",
         "executor/v0.4.0/bin/genvm": b"binary",
@@ -363,7 +357,7 @@ class TestDownloadMetadata:
         def _download(url, dest, progress_callback=None):
             tried.append(url.rsplit("/", 1)[-1])
             if len(tried) == 1:
-                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
             _write_tar_xz(dest, self.PLATFORM_ARCHIVE)
 
         monkeypatch.setattr(artifacts, "_download_to", _download)
@@ -372,6 +366,7 @@ class TestDownloadMetadata:
 
         assert tried == list(artifacts.PLATFORM_ASSETS[:2])
         assert metadata == artifacts.get_metadata_dir("v0.6.0")
+        assert metadata is not None
         files = [p for p in metadata.rglob("*") if p.is_file()]
         assert sorted(p.relative_to(metadata).as_posix() for p in files) == [
             "executor/v0.2.17/data/latest.json",
@@ -384,15 +379,13 @@ class TestDownloadMetadata:
         monkeypatch.setattr(artifacts, "_download_to", _fail)
         assert artifacts._download_metadata("v0.6.0") == metadata
 
-    def test_release_without_platform_archives_is_remembered(
-        self, monkeypatch, tmp_path, capsys
-    ):
+    def test_release_without_platform_archives_is_remembered(self, monkeypatch, tmp_path, capsys):
         monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
         tried = []
 
         def _download(url, dest, progress_callback=None):
             tried.append(url)
-            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
 
         monkeypatch.setattr(artifacts, "_download_to", _download)
 
@@ -400,6 +393,7 @@ class TestDownloadMetadata:
         assert artifacts._download_metadata("v0.2.16") == metadata
 
         assert len(tried) == len(artifacts.PLATFORM_ASSETS)
+        assert metadata is not None
         assert list(metadata.iterdir()) == []
         assert "ships none of" in capsys.readouterr().err
 
@@ -430,8 +424,10 @@ class TestDownloadMetadata:
 
         catalog = artifacts.runner_catalog(artifacts.get_tarball_path("v0.6.0"))
 
-        assert catalog.newest("py-genlayer").latest == {"py-genlayer": "kz"}
-        assert catalog.line_of("py-genlayer", "aa").version == "v0.4.0"
+        newest = catalog.newest("py-genlayer")
+        line = catalog.line_of("py-genlayer", "aa")
+        assert newest is not None and newest.latest == {"py-genlayer": "kz"}
+        assert line is not None and line.version == "v0.4.0"
 
 
 class TestRunnerPathLookup:
@@ -440,9 +436,7 @@ class TestRunnerPathLookup:
     def test_extract_runner_supports_current_zip_layout(self, monkeypatch, tmp_path):
         monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
         runner_hash = "5jcurrenthash"
-        current_path = (
-            f"runners/py-genlayer/{runner_hash[:2]}/{runner_hash[2:]}.zip"
-        )
+        current_path = f"runners/py-genlayer/{runner_hash[:2]}/{runner_hash[2:]}.zip"
 
         inner_bytes = io.BytesIO()
         with zipfile.ZipFile(inner_bytes, mode="w") as inner_zip:
@@ -510,8 +504,10 @@ class TestRunnerPathLookup:
 
         catalog = artifacts.runner_catalog(tarball_path)
 
-        assert catalog.newest("py-genlayer").latest["py-genlayer"] == "5jcurrent"
-        assert catalog.line_of("py-genlayer", "1jlegacy").version == "v0.2.17"
+        newest = catalog.newest("py-genlayer")
+        line = catalog.line_of("py-genlayer", "1jlegacy")
+        assert newest is not None and newest.latest["py-genlayer"] == "5jcurrent"
+        assert line is not None and line.version == "v0.2.17"
 
     def test_rejects_zip_members_outside_the_runner_cache(self, tmp_path):
         inner_bytes = io.BytesIO()
@@ -526,9 +522,7 @@ class TestRunnerPathLookup:
             else:
                 raise AssertionError("expected unsafe zip member to be rejected")
 
-    def test_missing_runner_lists_supported_current_and_legacy_paths(
-        self, monkeypatch, tmp_path
-    ):
+    def test_missing_runner_lists_supported_current_and_legacy_paths(self, monkeypatch, tmp_path):
         monkeypatch.setattr(artifacts, "_get_runner_index", lambda _path: {})
 
         try:
@@ -578,24 +572,18 @@ class TestCacheRepositoryNamespacing:
         monkeypatch.setattr(artifacts, "get_cache_dir", lambda: tmp_path)
         monkeypatch.delenv(artifacts.GENVM_VERSION_ENV, raising=False)
         (tmp_path / "genvm-universal-v0.3.0-rc3.tar.xz").write_bytes(b"")
-        monkeypatch.setattr(
-            artifacts, "_fetch_latest_release_version", lambda: "v0.6.0-rc3"
-        )
+        monkeypatch.setattr(artifacts, "_fetch_latest_release_version", lambda: "v0.6.0-rc3")
         assert artifacts.resolve_version() == "v0.6.0-rc3"
 
 
 class TestCleanCacheNamespacing:
-    def test_preserves_kept_namespaced_bundle_and_extraction(
-        self, tmp_path, monkeypatch
-    ):
+    def test_preserves_kept_namespaced_bundle_and_extraction(self, tmp_path, monkeypatch):
         monkeypatch.setattr(artifacts, "get_cache_dir", lambda: tmp_path)
         keep = "v0.6.0-rc1"
         stale = "v0.5.0"
         keep_bundle = tmp_path / f"{artifacts._cache_prefix()}{keep}.tar.xz"
         stale_bundle = tmp_path / f"{artifacts._cache_prefix()}{stale}.tar.xz"
-        foreign_bundle = (
-            tmp_path / "genvm-universal-example-other-v9.9.9.tar.xz"
-        )
+        foreign_bundle = tmp_path / "genvm-universal-example-other-v9.9.9.tar.xz"
         for bundle in (keep_bundle, stale_bundle, foreign_bundle):
             bundle.write_bytes(b"bundle")
 
