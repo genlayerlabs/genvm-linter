@@ -192,6 +192,131 @@ def test_prebuilt_zip_layout_resolves_transitive_sdk(monkeypatch, tmp_path):
     assert (sdk_paths[0] / "genlayer" / "__init__.py").is_file()
 
 
+def _depends(*deps: str) -> dict[str, bytes]:
+    manifest = {"Seq": [{"Depends": dep} for dep in deps]}
+    return {"runner.json": json.dumps(manifest).encode()}
+
+
+def _write_two_line_tree(root: Path) -> None:
+    """A v0.2.17 legacy line and a v0.4.0 line, each with its own index."""
+    legacy = {
+        "py-genlayer": {
+            "1aold": _depends("py-lib-genlayer-std:1cstd", "cpython:1zpy"),
+            "1blegacy": _depends("py-lib-genlayer-std:1cstd", "cpython:1zpy"),
+        },
+        "py-lib-genlayer-std": {"1cstd": {"src/genlayer/__init__.py": b""}},
+        "py-lib-genlayer-embeddings": {"1demb": _depends("py-lib-protobuf:1eproto")},
+        "py-lib-protobuf": {"1eproto": {"google/__init__.py": b""}},
+    }
+    current = {
+        "py-genlayer": {"kzcurrent": _depends("py-lib-genlayer-std:0vstd")},
+        "py-genlayer-multi": {"ysmulti": _depends("py-lib-genlayer-std:0vstd")},
+        "py-lib-genlayer-std": {"0vstd": {"genlayer/__init__.py": b""}},
+        "py-lib-genlayer-embeddings": {"hqemb": _depends("py-lib-protobuf:g6proto")},
+        "py-lib-protobuf": {"g6proto": {"google/__init__.py": b""}},
+    }
+    for runner_type, versions in current.items():
+        for runner_hash, files in versions.items():
+            _write_runner_zip(root, runner_type, runner_hash, files)
+    for runner_type, versions in legacy.items():
+        for runner_hash, files in versions.items():
+            _write_runner_tar(root, runner_type, runner_hash, files, legacy_version="v0.2.17")
+
+    legacy_data = root / "executor" / "v0.2.17" / "data"
+    legacy_data.mkdir(parents=True)
+    (legacy_data / "all.json").write_text(
+        json.dumps({name: list(versions) for name, versions in legacy.items()})
+    )
+    (legacy_data / "latest.json").write_text(
+        json.dumps({name: list(versions)[-1] for name, versions in legacy.items()})
+    )
+    current_data = root / "executor" / "v0.4.0" / "data"
+    current_data.mkdir(parents=True)
+    (current_data / "all.json").write_text(
+        json.dumps(
+            {
+                name: {"latest": list(versions)[-1], "versions": dict.fromkeys(versions, {})}
+                for name, versions in current.items()
+            }
+        )
+    )
+
+
+@pytest.fixture
+def two_line_tree(monkeypatch, tmp_path) -> Path:
+    root = _make_usable_prebuilt_root(tmp_path)
+    _write_two_line_tree(root)
+    monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
+    return root
+
+
+def test_legacy_contract_resolves_its_own_line_transitively(two_line_tree):
+    sdk_paths, notes = sdk_loader.extract_sdk_paths(
+        two_line_tree,
+        {"py-genlayer": "1aold", "py-lib-genlayer-embeddings": "latest"},
+    )
+
+    assert sorted(path.name for path in sdk_paths) == ["1cstd", "1demb", "1eproto"]
+    assert len(notes) == 2
+    assert "newer runner is available in executor v0.2.17 (1blegacy)" in notes[0]
+    assert "belongs to executor v0.2.17; executor v0.4.0 ships kzcurrent" in notes[1]
+
+
+def test_latest_legacy_runner_is_not_reported_as_outdated_within_its_line(two_line_tree):
+    _paths, notes = sdk_loader.extract_sdk_paths(two_line_tree, {"py-genlayer": "1blegacy"})
+
+    assert len(notes) == 1
+    assert "belongs to executor v0.2.17" in notes[0]
+
+
+@pytest.mark.parametrize("dependencies", [{}, {"py-genlayer": "latest"}, {"py-genlayer": "test"}])
+def test_unpinned_contract_uses_the_newest_line(two_line_tree, dependencies):
+    sdk_paths, notes = sdk_loader.extract_sdk_paths(two_line_tree, dependencies)
+
+    assert [path.name for path in sdk_paths] == ["0vstd"]
+    assert notes == []
+
+
+def test_multi_file_runner_resolves_its_sdk(two_line_tree):
+    sdk_paths, notes = sdk_loader.extract_sdk_paths(
+        two_line_tree,
+        {"py-genlayer-multi": "ysmulti", "py-lib-genlayer-embeddings": "hqemb"},
+    )
+
+    assert sorted(path.name for path in sdk_paths) == ["0vstd", "g6proto", "hqemb"]
+    assert notes == []
+
+
+def test_header_library_wins_over_the_runner_dependency(two_line_tree):
+    sdk_paths, notes = sdk_loader.extract_sdk_paths(
+        two_line_tree,
+        {"py-genlayer": "kzcurrent", "py-lib-genlayer-std": "1cstd"},
+    )
+
+    assert [path.name for path in sdk_paths] == ["1cstd"]
+    assert notes[-1] == (
+        "py-lib-genlayer-std: using 1cstd, ignoring 0vstd that a dependency asks for"
+    )
+
+
+@pytest.mark.parametrize("index", ['{"py-genlayer": {"versions": null}}', "[]", "{"])
+def test_malformed_index_falls_back_to_layout_without_notes(two_line_tree, capsys, index):
+    (two_line_tree / "executor" / "v0.4.0" / "data" / "all.json").write_text(index)
+
+    sdk_paths, notes = sdk_loader.extract_sdk_paths(two_line_tree, {"py-genlayer": "1aold"})
+
+    assert [path.name for path in sdk_paths] == ["1cstd"]
+    assert notes == []
+    assert "ignoring unreadable runner indexes" in capsys.readouterr().err
+
+
+def test_runner_without_std_dependency_is_rejected(two_line_tree):
+    _write_runner_zip(two_line_tree, "py-genlayer", "kzbroken", _depends("cpython:1zpy"))
+
+    with pytest.raises(RuntimeError, match="py-genlayer:kzbroken doesn't depend on"):
+        sdk_loader.extract_sdk_paths(two_line_tree, {"py-genlayer": "kzbroken"})
+
+
 def test_explicit_broken_prebuilt_tree_hard_fails(monkeypatch, tmp_path):
     _clear_source_environment(monkeypatch)
     broken_root = tmp_path / "incomplete-genvm"
