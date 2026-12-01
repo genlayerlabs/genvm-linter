@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 
 class Severity(Enum):
@@ -22,8 +21,8 @@ class ValidationResult:
     severity: Severity
     line: int
     column: int
-    filename: Optional[str] = None
-    suggestion: Optional[str] = None
+    filename: str | None = None
+    suggestion: str | None = None
 
     def __str__(self) -> str:
         location = f"{self.filename}:" if self.filename else ""

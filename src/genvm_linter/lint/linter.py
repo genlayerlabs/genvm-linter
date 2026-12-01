@@ -56,12 +56,14 @@ def lint_contract(contract_path: Path | str) -> LintResult:
     safety_warnings = check_safety(source)
     if safety_warnings:
         for w in safety_warnings:
-            all_warnings.append({
-                "code": w.code,
-                "msg": w.msg,
-                "line": w.line,
-                "col": w.col,
-            })
+            all_warnings.append(
+                {
+                    "code": w.code,
+                    "msg": w.msg,
+                    "line": w.line,
+                    "col": w.col,
+                }
+            )
     else:
         checks_passed += 1
 
@@ -69,31 +71,34 @@ def lint_contract(contract_path: Path | str) -> LintResult:
     structure_warnings = check_structure(source)
     if structure_warnings:
         for w in structure_warnings:
-            all_warnings.append({
-                "code": w.code,
-                "msg": w.msg,
-                "line": w.line,
-                "col": getattr(w, 'col', 0),
-            })
+            all_warnings.append(
+                {
+                    "code": w.code,
+                    "msg": w.msg,
+                    "line": w.line,
+                    "col": getattr(w, "col", 0),
+                }
+            )
     else:
         checks_passed += 1
 
     # Syntax check (via ast.parse)
     try:
         import ast
+
         ast.parse(source)
         checks_passed += 1
     except SyntaxError as e:
-        all_warnings.append({
-            "code": "E001",
-            "msg": f"Syntax error: {e.msg}",
-            "line": e.lineno or 1,
-        })
+        all_warnings.append(
+            {
+                "code": "E001",
+                "msg": f"Syntax error: {e.msg}",
+                "line": e.lineno or 1,
+            }
+        )
 
     has_errors = any(
-        w.get("code", "").startswith("E")
-        or w.get("code") in _ERROR_CODES
-        for w in all_warnings
+        w.get("code", "").startswith("E") or w.get("code") in _ERROR_CODES for w in all_warnings
     )
 
     return LintResult(

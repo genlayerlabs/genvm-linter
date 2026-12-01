@@ -10,7 +10,7 @@ from .validate.artifacts import download_artifacts, get_latest_version
 CACHE_DIR = Path.home() / ".cache" / "genvm-linter" / "stubs"
 
 # Manual type definitions to fill in gaps from stubgen
-MANUAL_TYPES = '''
+MANUAL_TYPES = """
 # Unsigned integers
 u8 = int
 u16 = int
@@ -80,7 +80,7 @@ i248 = int
 i256 = int
 
 bigint = int
-'''
+"""
 
 MANUAL_ADDRESS = '''
 class Address:
@@ -330,6 +330,7 @@ def generate_stubs(
 
     # Extract SDK
     from .validate.sdk_loader import extract_sdk_paths
+
     sdk_paths, _upgrade_notes = extract_sdk_paths(tarball_path, {})
 
     if not sdk_paths:

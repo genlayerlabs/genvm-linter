@@ -42,13 +42,7 @@ def _write_runner_tar(
     legacy_version: str | None = None,
 ) -> Path:
     if legacy_version is None:
-        tar_path = (
-            root
-            / "runners"
-            / runner_type
-            / runner_hash[:2]
-            / f"{runner_hash[2:]}.tar"
-        )
+        tar_path = root / "runners" / runner_type / runner_hash[:2] / f"{runner_hash[2:]}.tar"
     else:
         tar_path = (
             root
@@ -75,13 +69,7 @@ def _write_runner_zip(
     runner_hash: str,
     files: dict[str, bytes],
 ) -> Path:
-    zip_path = (
-        root
-        / "runners"
-        / runner_type
-        / runner_hash[:2]
-        / f"{runner_hash[2:]}.zip"
-    )
+    zip_path = root / "runners" / runner_type / runner_hash[:2] / f"{runner_hash[2:]}.zip"
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path, mode="w") as runner_zip:
         for name, payload in files.items():
@@ -146,12 +134,7 @@ def test_prebuilt_tree_is_preferred_and_resolves_sdk(monkeypatch, tmp_path):
     assert artifact_path == root
     assert notes == []
     assert sdk_paths == [
-        tmp_path
-        / "cache"
-        / "extracted"
-        / "prebuilt"
-        / "py-lib-genlayer-std"
-        / std_hash
+        tmp_path / "cache" / "extracted" / "prebuilt" / "py-lib-genlayer-std" / std_hash
     ]
     assert (sdk_paths[0] / "src" / "genlayer" / "__init__.py").is_file()
 
@@ -235,7 +218,7 @@ def _write_two_line_tree(root: Path) -> None:
     (current_data / "all.json").write_text(
         json.dumps(
             {
-                name: {"latest": list(versions)[-1], "versions": dict.fromkeys(versions, {})}
+                name: {"latest": list(versions)[-1], "versions": {key: {} for key in versions}}
                 for name, versions in current.items()
             }
         )
@@ -329,7 +312,7 @@ def test_explicit_broken_prebuilt_tree_hard_fails(monkeypatch, tmp_path):
 
     monkeypatch.setattr(artifacts, "download_artifacts", _fail_download)
 
-    with pytest.raises(RuntimeError, match="GENVM_SOURCE_MODE=prebuilt.*unusable"):
+    with pytest.raises(RuntimeError, match=r"GENVM_SOURCE_MODE=prebuilt.*unusable"):
         artifacts.resolve_artifact_source()
 
 
@@ -410,7 +393,7 @@ def test_import_get_schema_prefers_current_sdk_layout(monkeypatch):
         return {"contract": contract}
 
     module = ModuleType("genlayer._internal.get_schema")
-    module.get_schema = expected
+    monkeypatch.setattr(module, "get_schema", expected, raising=False)
     monkeypatch.setitem(sys.modules, "genlayer", _package("genlayer"))
     monkeypatch.setitem(sys.modules, "genlayer._internal", _package("genlayer._internal"))
     monkeypatch.setitem(sys.modules, "genlayer._internal.get_schema", module)
@@ -425,7 +408,7 @@ def test_import_get_schema_falls_back_to_legacy_sdk_layout(monkeypatch):
         return {"contract": contract}
 
     module = ModuleType("genlayer.py.get_schema")
-    module.get_schema = expected
+    monkeypatch.setattr(module, "get_schema", expected, raising=False)
     monkeypatch.setitem(sys.modules, "genlayer", _package("genlayer"))
     monkeypatch.setitem(sys.modules, "genlayer.py", _package("genlayer.py"))
     monkeypatch.setitem(sys.modules, "genlayer.py.get_schema", module)
@@ -449,9 +432,6 @@ def test_broken_new_sdk_is_not_masked_by_legacy_fallback(monkeypatch):
             "No module named 'genlayer._internal.calldata'",
             name="genlayer._internal.calldata",
         )
-
-    get_schema_mod = ModuleType("genlayer._internal.get_schema")
-    get_schema_mod.__getattr__ = lambda _name: _explode()
 
     monkeypatch.setitem(sys.modules, "genlayer", genlayer)
     monkeypatch.setitem(sys.modules, "genlayer._internal", internal)
@@ -487,9 +467,7 @@ def test_generate_stubs_unpacks_extract_sdk_paths(monkeypatch, tmp_path):
 
     monkeypatch.setattr(stubs, "get_latest_version", lambda: "v0.6.0-rc1")
     monkeypatch.setattr(stubs, "download_artifacts", lambda *a, **k: tmp_path / "bundle.tar.xz")
-    monkeypatch.setattr(
-        sdk_loader, "extract_sdk_paths", lambda *a, **k: ([sdk_dir], ["a note"])
-    )
+    monkeypatch.setattr(sdk_loader, "extract_sdk_paths", lambda *a, **k: ([sdk_dir], ["a note"]))
 
     # Only assert we get past the unpacking/path arithmetic without a TypeError.
     try:

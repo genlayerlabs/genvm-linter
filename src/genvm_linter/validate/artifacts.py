@@ -549,9 +549,9 @@ def extract_runner(artifact_path: Path, runner_type: str, hash_val: str) -> Path
         if version is not None:
             source_namespace = _extracted_namespace(version)
         else:
-            source_namespace = artifact_path.name.removeprefix(
-                "genvm-universal-"
-            ).removesuffix(".tar.xz")
+            source_namespace = artifact_path.name.removeprefix("genvm-universal-").removesuffix(
+                ".tar.xz"
+            )
     extract_base = get_cache_dir() / "extracted" / source_namespace
     runner_path = extract_base / runner_type / hash_val
 
@@ -561,9 +561,7 @@ def extract_runner(artifact_path: Path, runner_type: str, hash_val: str) -> Path
     runner_path.mkdir(parents=True, exist_ok=True)
 
     try:
-        runner_archive_path = _find_runner_archive_path(
-            artifact_path, runner_type, hash_val
-        )
+        runner_archive_path = _find_runner_archive_path(artifact_path, runner_type, hash_val)
         if artifact_path.is_dir():
             archive_path = artifact_path / runner_archive_path
             if archive_path.suffix == ".zip":

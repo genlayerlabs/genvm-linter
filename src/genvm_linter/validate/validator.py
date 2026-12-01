@@ -1,8 +1,9 @@
 """Contract validation using SDK reflection."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .sdk_loader import find_contract_class, load_contract_module, load_sdk
 
@@ -25,9 +26,7 @@ class ValidationResult:
         if self.schema:
             methods = self.schema.get("methods", {})
             result["methods"] = len(methods)
-            result["view_methods"] = sum(
-                1 for m in methods.values() if m.get("readonly", False)
-            )
+            result["view_methods"] = sum(1 for m in methods.values() if m.get("readonly", False))
             result["write_methods"] = sum(
                 1 for m in methods.values() if not m.get("readonly", False)
             )
@@ -124,15 +123,13 @@ def validate_contract(
                 error["line"] = int(match.group(1))
 
         if soften_sdk_warnings and _is_soft_sdk_warning(error_msg):
-            warning = {
+            warning: dict[str, Any] = {
                 "code": "W106",
                 "msg": f"Type warning: {error_msg}",
             }
             if "line" in error:
                 warning["line"] = error["line"]
-            all_warnings = [warning] + [
-                {"code": "I200", "msg": note} for note in upgrade_notes
-            ]
+            all_warnings = [warning] + [{"code": "I200", "msg": note} for note in upgrade_notes]
             return ValidationResult(
                 ok=True,
                 contract_name=contract_class.__name__,
@@ -147,9 +144,7 @@ def validate_contract(
         )
 
     # Add runner upgrade notes as info-level warnings
-    upgrade_warnings = [
-        {"code": "I200", "msg": note} for note in upgrade_notes
-    ]
+    upgrade_warnings = [{"code": "I200", "msg": note} for note in upgrade_notes]
 
     return ValidationResult(
         ok=True,

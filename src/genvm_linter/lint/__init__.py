@@ -1,5 +1,5 @@
 """AST-based safety checks for GenLayer contracts."""
 
-from .linter import lint_contract, LintResult, _ERROR_CODES
+from .linter import _ERROR_CODES, LintResult, lint_contract
 
-__all__ = ["lint_contract", "LintResult", "_ERROR_CODES"]
+__all__ = ["_ERROR_CODES", "LintResult", "lint_contract"]
