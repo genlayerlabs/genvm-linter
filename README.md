@@ -182,14 +182,9 @@ Add the output paths to your VS Code `settings.json`:
 
 `genvm-lint typecheck` runs Pyright with the SDK auto-configured. By default it suppresses SDK-internal noise (dynamic attributes, NewType compat). Use `--all` to see everything, `--strict` for strict mode.
 
-## Development
+## Contributing
 
-```bash
-git clone https://github.com/genlayerlabs/genvm-linter.git
-cd genvm-linter
-pip install -e ".[dev]"
-pytest
-```
+Start with the [contributor guide](https://github.com/genlayerlabs/genvm-linter/blob/main/docs/contributing/README.md).
 
 ## License
 
