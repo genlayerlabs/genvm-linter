@@ -1,7 +1,7 @@
 # Contributing to GenVM Linter
 
 1. [First Contribution](tutorial/first-contribution.md) — end-to-end walkthrough: clone, change, test, commit, open the PR
-2. [How-To Guides](howto/README.md) — setup, testing, committing, PRs, lint rules
+2. [How-To Guides](howto/README.md) — setup, testing, committing, PRs, lint rules, releasing
 3. [Explanation](explanation/architecture.md) — why things are the way they are, starting with the architecture
 4. [Text Style](howto/docs/style.md) — how prose is written here
 

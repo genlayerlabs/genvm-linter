@@ -45,6 +45,8 @@ dev = [
     "pre-commit==4.7.0; python_version >= '3.11'",
     "pyright[nodejs]==1.1.414",
     "pytest==9.0.2",
+    "pyyaml==6.0.4",
+    "tomli==2.4.0; python_version < '3.11'",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -13,8 +13,7 @@ before review; the PR title follows it too
 BREAKING CHANGE: <what breaks and how to migrate>
 ```
 
-1. **Type** — `feat`, `fix`, `perf`, `build`, `chore`, `ci`, `docs`, `refactor`, `revert`, `style` or `test`,
-   lowercase
+1. **Type** — from the table below, lowercase
 2. **Scope** — optional; the component, such as `lint`, `validate`, `cli`, `release`
 3. **`!`** — marks a breaking change, as does a `BREAKING CHANGE:` footer
 4. **Subject** — imperative, lowercase, no trailing period, ≲72 characters; the hook rejects over 120
@@ -25,10 +24,22 @@ BREAKING CHANGE: <what breaks and how to migrate>
 The `commit-msg` hook, see [setup.md](setup.md#git-hooks), checks the type, scope, gitmoji and subject length, and
 rejects AI attribution. CI runs the same check on every commit of a PR and on its title
 
-On 0.x the minor component is the breaking boundary: a `feat!`, `fix!` or `BREAKING CHANGE:` belongs on the next line,
-see [BRANCHING.md](../../BRANCHING.md)
+## Types and the Version
+
+`support/scripts/release.sh` derives the next version from these with python-semantic-release, configured in `releaserc.toml`
+
+| Type | Derived bump | Use for |
+|---|---|---|
+| `feat` | minor | New rule, command, option or behavior |
+| `fix`, `perf` | patch | Bug fixes, performance |
+| `feat!`, `fix!`, `BREAKING CHANGE:` | minor | Breaking change |
+| `build`, `chore`, `ci`, `docs`, `refactor`, `revert`, `style`, `test` | none | Everything else |
+
+On 0.x the minor component is the breaking boundary, so a derived minor bump means the next line, see
+[new-line.md](releasing/new-line.md). A `feat` on a line that already shipped a final is released as a patch with
+`--final patch`, see [release.md](releasing/release.md); a breaking change belongs on the next line
 
 ## Squash Commits
 
 A commit that squashes several changes lists each as a `* <type>(<scope>): <subject>` bullet in the body; the hook
-checks every bullet as its own subject
+checks every bullet as its own subject, and the release tool parses every bullet as its own entry

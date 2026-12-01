@@ -16,7 +16,7 @@ Explanation may motivate a rule and link to it, never restate it: 2 copies drift
 
 | Path | For |
 |---|---|
-| `README.md` | Contract authors: install, commands and the rules; synced to genlayer-docs on release |
+| `README.md` | Contract authors: install, commands and the rules; synced to genlayer-docs by `sync-docs.yml`, run by hand |
 | `docs/contributing/` | People and AI agents changing this repository |
 | `AGENTS.md` | AI agents: invariants, layout and the index of `docs/contributing/` |
 | `.agents/skills/` | AI agents: when to act and what to report, linking the how-tos |

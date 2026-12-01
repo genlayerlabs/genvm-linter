@@ -2,9 +2,13 @@
 
 - [setup.md](setup.md) — uv dev environment, git hooks, editable install into another project
 - [testing.md](testing.md) — the unit suite, a contract against a real GenVM release
-- [committing.md](committing.md) — conventional commits
+- [committing.md](committing.md) — conventional commits and how each type moves the version
 - [pr.md](pr.md) — target branch, required checks, cross-repo E2E, landing
 - [review-ready.md](review-ready.md) — the checks a change must pass before it is put up for review
+
+## Releasing
+- [release.md](releasing/release.md) — release candidates, finals, promotion and recovery
+- [new-line.md](releasing/new-line.md) — opening `vX.Y-dev` / `vX.Y` and switching the active line
 
 ## Extending
 - [add-a-rule.md](extending/add-a-rule.md) — a new lint rule: code, severity, suggestion, tests, docs
