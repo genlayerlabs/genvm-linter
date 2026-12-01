@@ -41,28 +41,35 @@ GenLayer intelligent contracts embed their SDK version in a header:
 
 The linter:
 1. Parses the contract header for dependency hashes
-2. Downloads `genvm-universal.tar.xz` from GitHub releases
-3. Extracts the nested runner archives:
+2. Downloads the runner bundle (`genvm-runners-all.tar.xz`, else `genvm-universal.tar.xz`)
+   from the GitHub release, plus the
+   runner indexes `executor/{version}/data/*.json` from the smallest platform archive
+   (`genvm-arm64-macos.tar.xz` first); a prebuilt tree carries both itself
+3. Resolves runners per executor line (`validate/catalog.py`): `latest`/`test` and a
+   missing header take the newest line's latest; upgrade notes compare within the
+   hash's own line. Without indexes, the bundle layout is the fallback
+4. Extracts the runner and every `py-lib-*` it depends on, following `runner.json`:
    ```
    genvm-universal.tar.xz
-   └── runners/py-genlayer/{hash}.zip
-       └── runner.json  (specifies py-lib-genlayer-std version)
-   └── runners/py-lib-genlayer-std/{hash}.zip
-       └── src/genlayer/...
-   └── executor/{version}/legacy-runners/.../{hash}.tar
+   └── runners/py-genlayer/{aa}/{rest}.zip
+       └── runner.json  (Depends: py-lib-genlayer-std, ...)
+   └── runners/py-lib-genlayer-std/{aa}/{rest}.zip
+       └── genlayer/...
+   └── executor/{version}/legacy-runners/.../{aa}/{rest}.tar
    ```
-4. Adds SDK to Python path and imports `get_schema()`
-5. Executes contract to extract ABI
+5. Adds SDK to Python path and imports `get_schema()`
+6. Executes contract to extract ABI
 
 **Critical Detail**: numpy must be imported BEFORE the SDK. The SDK's type registration only happens if numpy is already in `sys.modules`.
 
 ### Caching
 
 Artifacts cached at `~/.cache/genvm-linter/`:
-- `genvm-universal-{version}.tar.xz` - Downloaded release
-- `extracted/{version}/{runner}/{hash}/` - Extracted runners
+- `genvm-universal-{repo}-{version}.tar.xz` - Downloaded runner bundle
+- `metadata/{repo}-{version}/executor/{version}/data/*.json` - Runner indexes
+- `extracted/{repo}-{version}/{runner}/{hash}/` - Extracted runners
 
-First validation downloads ~50MB, subsequent validations use cache.
+First validation downloads ~320MB, subsequent validations use cache.
 
 ## Commands
 

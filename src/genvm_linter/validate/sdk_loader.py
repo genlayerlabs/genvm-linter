@@ -4,6 +4,7 @@ import importlib.util
 import os
 import re
 import sys
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 from unittest.mock import MagicMock
@@ -11,10 +12,11 @@ from unittest.mock import MagicMock
 from .artifacts import (
     GITHUB_RELEASES_URL,
     extract_runner,
-    find_latest_runner,
     parse_runner_manifest,
     resolve_artifact_source,
+    runner_catalog,
 )
+from .catalog import ExecutorLine, RunnerCatalog
 
 
 def parse_contract_header(contract_path: Path) -> dict[str, str]:
@@ -58,74 +60,96 @@ def setup_wasi_mocks():
     os.environ["GENERATING_DOCS"] = "true"
 
 
+_SDK_RUNNERS = ("py-genlayer", "py-genlayer-multi")
+_LIBRARY_PREFIX = "py-lib-"
+_SPECIAL_HASHES = {"test", "latest"}
+
+
 def extract_sdk_paths(
     tarball_path: Path,
     dependencies: dict[str, str],
 ) -> tuple[list[Path], list[str]]:
     """
-    Extract SDK components needed for the contract.
+    Extract the Python libraries the contract's runner maps into the VM.
 
-    Opens the tarball once and performs all extractions / lookups
-    through a single decompression pass.
+    The SDK runner (py-genlayer or py-genlayer-multi) is taken from the header,
+    or the newest executor line's latest when absent; every `py-lib-*` it, or
+    the header, depends on is followed transitively through runner.json.
 
     Returns:
         Tuple of (sdk_paths, upgrade_notes).
     """
-    paths = []
-    notes = []
-    _SPECIAL_HASHES = {"test", "latest"}
+    catalog = runner_catalog(tarball_path)
+    notes: list[str] = []
 
-    # 1. Resolve py-genlayer runner
-    if "py-genlayer" in dependencies and dependencies["py-genlayer"] not in _SPECIAL_HASHES:
-        genlayer_hash = dependencies["py-genlayer"]
-        latest_hash = find_latest_runner(tarball_path, "py-genlayer")
-        if latest_hash and latest_hash != genlayer_hash:
-            notes.append(
-                f"py-genlayer: a newer runner is available ({latest_hash}). "
-                f"See {GITHUB_RELEASES_URL} for changes."
-            )
-    else:
-        genlayer_hash = find_latest_runner(tarball_path, "py-genlayer")
-        if not genlayer_hash:
-            raise RuntimeError("Could not find py-genlayer in release")
+    sdk_runner = next((name for name in _SDK_RUNNERS if name in dependencies), _SDK_RUNNERS[0])
+    sdk_hash = _pin_runner(catalog, sdk_runner, dependencies.get(sdk_runner), None, notes)
+    sdk_line = catalog.line_of(sdk_runner, sdk_hash)
 
-    runner_path = extract_runner(tarball_path, "py-genlayer", genlayer_hash)
+    # Header libraries are queued before the runner's own dependencies, so they win.
+    pending = deque([(sdk_runner, sdk_hash)])
+    for name, hash_val in dependencies.items():
+        if name.startswith(_LIBRARY_PREFIX):
+            pending.append((name, _pin_runner(catalog, name, hash_val, sdk_line, notes)))
 
-    # 2. Parse runner manifest for exact lib versions
-    runner_deps = parse_runner_manifest(runner_path)
-
-    # 3. Extract py-lib-genlayer-std
-    if "py-lib-genlayer-std" not in runner_deps:
-        raise RuntimeError("py-genlayer runner doesn't specify py-lib-genlayer-std")
-
-    std_hash = runner_deps["py-lib-genlayer-std"]
-    std_path = extract_runner(tarball_path, "py-lib-genlayer-std", std_hash)
-    paths.append(std_path)
-
-    # 4. Extract py-lib-protobuf (needed by embeddings)
-    proto_hash = find_latest_runner(tarball_path, "py-lib-protobuf")
-    if proto_hash:
-        proto_path = extract_runner(tarball_path, "py-lib-protobuf", proto_hash)
-        paths.append(proto_path)
-
-    # 5. Extract embeddings if contract uses it
-    if "py-lib-genlayer-embeddings" in dependencies:
-        emb_hash = dependencies["py-lib-genlayer-embeddings"]
-        if emb_hash in _SPECIAL_HASHES:
-            emb_hash = find_latest_runner(tarball_path, "py-lib-genlayer-embeddings")
-            if not emb_hash:
-                raise RuntimeError("Could not find py-lib-genlayer-embeddings in release")
-        else:
-            latest_emb = find_latest_runner(tarball_path, "py-lib-genlayer-embeddings")
-            if latest_emb and latest_emb != emb_hash:
+    paths: list[Path] = []
+    resolved: dict[str, str] = {}
+    while pending:
+        runner_type, hash_val = pending.popleft()
+        if runner_type in resolved:
+            if resolved[runner_type] != hash_val:
                 notes.append(
-                    f"py-lib-genlayer-embeddings: a newer runner is available ({latest_emb}). "
-                    f"See {GITHUB_RELEASES_URL} for changes."
+                    f"{runner_type}: using {resolved[runner_type]}, "
+                    f"ignoring {hash_val} that a dependency asks for"
                 )
-        emb_path = extract_runner(tarball_path, "py-lib-genlayer-embeddings", emb_hash)
-        paths.append(emb_path)
+            continue
+        resolved[runner_type] = hash_val
+        runner_path = extract_runner(tarball_path, runner_type, hash_val)
+        if runner_type.startswith(_LIBRARY_PREFIX):
+            paths.append(runner_path)
+        pending.extend(
+            (name, dep_hash)
+            for name, dep_hash in parse_runner_manifest(runner_path).items()
+            if name.startswith(_LIBRARY_PREFIX)
+        )
 
+    if "py-lib-genlayer-std" not in resolved:
+        raise RuntimeError(f"{sdk_runner}:{sdk_hash} doesn't depend on py-lib-genlayer-std")
     return paths, notes
+
+
+def _pin_runner(
+    catalog: RunnerCatalog,
+    runner_type: str,
+    requested: str | None,
+    line: ExecutorLine | None,
+    notes: list[str],
+) -> str:
+    """Resolve a header hash, taking `latest`/`test` from line or the newest one."""
+    if requested is None or requested in _SPECIAL_HASHES:
+        source = line if line is not None and runner_type in line.latest else None
+        source = source or catalog.newest(runner_type)
+        if source is None:
+            raise RuntimeError(f"Could not find {runner_type} in release")
+        return source.latest[runner_type]
+
+    own_line = catalog.line_of(runner_type, requested)
+    if own_line is None or catalog.approximate:
+        return requested
+    latest = own_line.latest.get(runner_type)
+    if latest is not None and latest != requested:
+        notes.append(
+            f"{runner_type}: a newer runner is available in executor {own_line.version} "
+            f"({latest}). See {GITHUB_RELEASES_URL} for changes."
+        )
+    newest = catalog.newest(runner_type)
+    if newest is not None and newest is not own_line:
+        notes.append(
+            f"{runner_type}: {requested} belongs to executor {own_line.version}; "
+            f"executor {newest.version} ships {newest.latest[runner_type]}. "
+            f"See {GITHUB_RELEASES_URL} for changes."
+        )
+    return requested
 
 
 def _import_get_schema() -> Callable[[type], dict[str, Any]]:
