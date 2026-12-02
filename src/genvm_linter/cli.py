@@ -7,7 +7,7 @@ from pathlib import Path
 import click
 
 from . import __version__
-from .lint import lint_contract, _ERROR_CODES
+from .lint import _ERROR_CODES, LintResult, lint_contract
 from .output import (
     format_human_lint,
     format_human_schema,
@@ -26,7 +26,17 @@ from .validate.artifacts import (
 from .validate.sdk_loader import extract_sdk_paths, parse_contract_header
 
 # Subcommand names for detecting legacy mode
-SUBCOMMANDS = {"check", "lint", "validate", "schema", "download", "stubs", "setup", "cache", "typecheck"}
+SUBCOMMANDS = {
+    "check",
+    "lint",
+    "validate",
+    "schema",
+    "download",
+    "stubs",
+    "setup",
+    "cache",
+    "typecheck",
+}
 
 
 def print_progress(downloaded: int, total: int):
@@ -49,12 +59,8 @@ def _is_legacy_invocation() -> bool:
 
     first_arg = sys.argv[1]
 
-    # If first arg is a subcommand or starts with -, it's modern mode
-    if first_arg in SUBCOMMANDS or first_arg.startswith("-"):
-        return False
-
-    # If first arg looks like a file path, it's legacy mode
-    return True
+    # A subcommand or an option is modern mode; anything else is a file path, legacy mode
+    return not (first_arg in SUBCOMMANDS or first_arg.startswith("-"))
 
 
 def _run_legacy_lint():
@@ -75,9 +81,16 @@ def _run_legacy_lint():
     contract_path = Path(args.contract)
     if not contract_path.exists():
         if args.output_format == "json":
-            print(format_vscode_json(
-                type("LintResult", (), {"warnings": [{"code": "E001", "msg": f"File not found: {args.contract}", "line": 1}], "ok": False, "checks_passed": 0})()
-            ))
+            print(
+                format_vscode_json(
+                    LintResult(
+                        ok=False,
+                        warnings=[
+                            {"code": "E001", "msg": f"File not found: {args.contract}", "line": 1}
+                        ],
+                    )
+                )
+            )
         else:
             print(f"Error: File not found: {args.contract}")
         sys.exit(1)
@@ -86,7 +99,11 @@ def _run_legacy_lint():
 
     # Filter by severity if specified
     if args.severity == "error":
-        result.warnings = [w for w in result.warnings if w.get("code", "").startswith("E") or w.get("code") in _ERROR_CODES]
+        result.warnings = [
+            w
+            for w in result.warnings
+            if w.get("code", "").startswith("E") or w.get("code") in _ERROR_CODES
+        ]
 
     # Filter excluded rules
     if args.exclude_rules:
@@ -104,7 +121,6 @@ def _run_legacy_lint():
 @click.version_option(__version__, prog_name="genvm-lint")
 def main():
     """GenLayer contract linter and validator."""
-    pass
 
 
 @main.command(name="check")
@@ -264,7 +280,7 @@ def download(version, list_versions, available):
 @click.option("--list", "list_versions", is_flag=True, help="List cached stub versions")
 def stubs(version, output, list_versions):
     """Generate type stubs for IDE intellisense (deprecated: use 'setup' instead)."""
-    from .stubs import generate_stubs, list_cached_stubs, get_stubs_path
+    from .stubs import generate_stubs, get_stubs_path, list_cached_stubs
 
     if list_versions:
         versions = list_cached_stubs()
@@ -288,7 +304,9 @@ def stubs(version, output, list_versions):
             percent = min(100, downloaded * 100 // total)
             mb_down = downloaded / (1024 * 1024)
             mb_total = total / (1024 * 1024)
-            click.echo(f"\r  Downloading SDK: {mb_down:.1f}/{mb_total:.1f} MB ({percent}%)", nl=False)
+            click.echo(
+                f"\r  Downloading SDK: {mb_down:.1f}/{mb_total:.1f} MB ({percent}%)", nl=False
+            )
 
     try:
         output_path = Path(output) if output else None
@@ -306,7 +324,9 @@ def stubs(version, output, list_versions):
 
 @main.command()
 @click.option("--version", "-v", "version", help="GenVM version (e.g., v0.2.12)")
-@click.option("--contract", "-c", type=click.Path(exists=True), help="Contract file (auto-detect version)")
+@click.option(
+    "--contract", "-c", type=click.Path(exists=True), help="Contract file (auto-detect version)"
+)
 @click.option("--json", "json_output", is_flag=True, help="Output JSON (for IDE integration)")
 def setup(version, contract, json_output):
     """Download SDK and output paths for IDE intellisense.
@@ -357,12 +377,18 @@ def setup(version, contract, json_output):
             extra_paths.append(str(src_path))
 
         if json_output:
-            resolved_version = version or tarball_path.name.replace("genvm-universal-", "").replace(".tar.xz", "")
-            click.echo(json.dumps({
-                "ok": True,
-                "extraPaths": extra_paths,
-                "version": resolved_version,
-            }))
+            resolved_version = version or tarball_path.name.replace("genvm-universal-", "").replace(
+                ".tar.xz", ""
+            )
+            click.echo(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "extraPaths": extra_paths,
+                        "version": resolved_version,
+                    }
+                )
+            )
         else:
             click.echo("✓ SDK ready")
             click.echo()
@@ -370,7 +396,7 @@ def setup(version, contract, json_output):
             click.echo('  "python.analysis.extraPaths": [')
             for p in extra_paths:
                 click.echo(f'    "{p}",')
-            click.echo('  ],')
+            click.echo("  ],")
             click.echo('  "python.analysis.reportMissingModuleSource": "none"')
 
     except Exception as e:
@@ -386,7 +412,9 @@ def setup(version, contract, json_output):
 @click.argument("contract", type=click.Path(exists=True))
 @click.option("--json", "json_output", is_flag=True, help="Output JSON (agent-friendly)")
 @click.option("--strict", is_flag=True, help="Enable strict type checking mode")
-@click.option("--all", "show_all", is_flag=True, help="Show all errors (disable SDK-related suppressions)")
+@click.option(
+    "--all", "show_all", is_flag=True, help="Show all errors (disable SDK-related suppressions)"
+)
 def typecheck(contract, json_output, strict, show_all):
     """Run Pyright type checking with GenLayer SDK configured.
 
@@ -442,11 +470,13 @@ def typecheck(contract, json_output, strict, show_all):
 
     # Add SDK-related suppressions unless --all is specified
     if not show_all:
-        pyright_config.update({
-            "reportAttributeAccessIssue": "none",  # SDK uses dynamic attrs
-            "reportArgumentType": "none",  # DynArray/list compat
-            "reportReturnType": "none",  # int/u256 NewType compat (runtime equivalent)
-        })
+        pyright_config.update(
+            {
+                "reportAttributeAccessIssue": "none",  # SDK uses dynamic attrs
+                "reportArgumentType": "none",  # DynArray/list compat
+                "reportReturnType": "none",  # int/u256 NewType compat (runtime equivalent)
+            }
+        )
 
     with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
         json.dump(pyright_config, f)
@@ -464,10 +494,7 @@ def typecheck(contract, json_output, strict, show_all):
         diagnostics = pyright_output.get("generalDiagnostics", [])
 
         # Filter to only show errors from the contract file (not SDK)
-        contract_diagnostics = [
-            d for d in diagnostics
-            if contract_path.name in d.get("file", "")
-        ]
+        contract_diagnostics = [d for d in diagnostics if contract_path.name in d.get("file", "")]
 
         if json_output:
             output = {
@@ -518,7 +545,6 @@ def typecheck(contract, json_output, strict, show_all):
 @main.group()
 def cache():
     """Manage cached GenVM artifacts."""
-    pass
 
 
 @cache.command(name="list")

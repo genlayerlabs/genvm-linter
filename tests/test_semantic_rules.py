@@ -4,7 +4,6 @@ import json
 
 from genvm_linter.lint.safety import check_eq_strict_mismatch, check_safety
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -154,9 +153,9 @@ class TestGL_S03_FullSpec:
 gl.eq_principle.strict_eq(lambda: gl.nondet.exec_prompt("answer this"))
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "gl.nondet.exec_prompt (v0.1.3+) inside lambda must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "gl.nondet.exec_prompt (v0.1.3+) inside lambda must flag GL-S03"
 
     def test_flags_v013_nondet_web_render_named_fn(self):
         src = """
@@ -166,9 +165,9 @@ def get_page():
 gl.eq_principle.strict_eq(get_page)
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "gl.nondet.web.render (v0.1.3+) in named function must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "gl.nondet.web.render (v0.1.3+) in named function must flag GL-S03"
 
     # ------------------------------------------------------------------
     # SHOULD FLAG: aliased import form
@@ -182,18 +181,18 @@ def fetch():
 eq_principle.strict_eq(fetch)
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "eq_principle.strict_eq aliased form must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "eq_principle.strict_eq aliased form must flag GL-S03"
 
     def test_flags_aliased_exec_prompt_in_lambda(self):
         src = """
 eq_principle_strict_eq(lambda: exec_prompt("What is the capital?"))
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "bare exec_prompt alias inside aliased strict_eq must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "bare exec_prompt alias inside aliased strict_eq must flag GL-S03"
 
     # ------------------------------------------------------------------
     # SHOULD FLAG: simple passthrough variable
@@ -208,9 +207,9 @@ def fn():
 gl.eq_principle.strict_eq(fn)
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "var = nondet_call(); return var must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "var = nondet_call(); return var must flag GL-S03"
 
     def test_flags_await_passthrough_variable(self):
         src = """
@@ -221,9 +220,9 @@ async def fn():
 gl.eq_principle.strict_eq(fn)
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "var = await nondet_call(); return var must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "var = await nondet_call(); return var must flag GL-S03"
 
     # ------------------------------------------------------------------
     # SHOULD FLAG: one-level transitive call
@@ -240,9 +239,9 @@ def outer():
 gl.eq_principle.strict_eq(outer)
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "outer() returns inner() which returns raw nondet — one-level transitive must flag"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "outer() returns inner() which returns raw nondet — one-level transitive must flag"
 
     # ------------------------------------------------------------------
     # SHOULD NOT FLAG: processed / transformed output
@@ -256,9 +255,9 @@ def check():
 gl.eq_principle.strict_eq(check)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "bool derived from get_webpage is deterministic — must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "bool derived from get_webpage is deterministic — must not flag"
 
     def test_passes_comparison_from_exec_prompt(self):
         src = """
@@ -269,9 +268,9 @@ def classify():
 gl.eq_principle.strict_eq(classify)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "data == 'YES' is a comparison not raw nondet — must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "data == 'YES' is a comparison not raw nondet — must not flag"
 
     def test_passes_json_processed_nondet(self):
         src = """
@@ -282,9 +281,9 @@ def process():
 gl.eq_principle.strict_eq(process)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "json.loads(data) transforms nondet output — must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "json.loads(data) transforms nondet output — must not flag"
 
     def test_passes_reassigned_nondet_variable(self):
         src = """
@@ -296,9 +295,9 @@ def process():
 gl.eq_principle.strict_eq(process)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "variable reassigned after nondet assign — not a pure passthrough, must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "variable reassigned after nondet assign — not a pure passthrough, must not flag"
 
     def test_passes_nondet_not_in_return_path(self):
         src = """
@@ -310,9 +309,9 @@ def fn():
 gl.eq_principle.strict_eq(fn)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "nondet call present but not in return path — must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "nondet call present but not in return path — must not flag"
 
     def test_passes_sorted_nondet_output(self):
         src = """
@@ -323,9 +322,9 @@ def stable_result():
 gl.eq_principle.strict_eq(stable_result)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "sorted output of nondet is a transformation — must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "sorted output of nondet is a transformation — must not flag"
 
     # ------------------------------------------------------------------
     # SHOULD NOT FLAG: third-party exec_prompt
@@ -336,9 +335,9 @@ gl.eq_principle.strict_eq(stable_result)
 gl.eq_principle.strict_eq(lambda: some_lib.llm.exec_prompt("What is 2+2?"))
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "third-party .exec_prompt must not be matched by GL-S03"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "third-party .exec_prompt must not be matched by GL-S03"
 
     def test_sdk_exec_prompt_still_flagged(self):
         src = """
@@ -379,9 +378,9 @@ def outer():
 gl.eq_principle.strict_eq(outer)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "nondet only inside a nested function — outer returns constant, must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "nondet only inside a nested function — outer returns constant, must not flag"
 
     def test_passes_augmented_assignment_breaks_nondet_chain(self):
         src = """
@@ -409,9 +408,9 @@ def fn():
     return gl.exec_prompt("What is the answer?")
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "@gl.eq_principle.strict_eq decorator on fn returning raw exec_prompt must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "@gl.eq_principle.strict_eq decorator on fn returning raw exec_prompt must flag GL-S03"
 
     def test_flags_decorator_form_bare_strict_eq(self):
         src = """
@@ -420,9 +419,9 @@ def fn():
     return gl.exec_prompt("What is the answer?")
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "@eq_principle_strict_eq decorator on fn returning raw exec_prompt must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "@eq_principle_strict_eq decorator on fn returning raw exec_prompt must flag GL-S03"
 
     def test_passes_decorator_form_bool_return(self):
         src = """
@@ -431,9 +430,9 @@ def fn():
     return "keyword" in gl.get_webpage("https://example.com")
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "@gl.eq_principle.strict_eq on fn returning bool from get_webpage must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "@gl.eq_principle.strict_eq on fn returning bool from get_webpage must not flag"
 
     # ------------------------------------------------------------------
     # CHANGE 2: self.method resolution
@@ -449,9 +448,9 @@ class MyContract(gl.Contract):
         return gl.exec_prompt("answer this")
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "self.fetch returning raw exec_prompt passed to strict_eq must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "self.fetch returning raw exec_prompt passed to strict_eq must flag GL-S03"
 
     def test_passes_self_method_bool_return(self):
         src = """
@@ -463,9 +462,9 @@ class MyContract(gl.Contract):
         return "keyword" in gl.get_webpage("https://example.com")
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "self.fetch returning bool derived from nondet must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "self.fetch returning bool derived from nondet must not flag"
 
     def test_passes_self_method_not_found_in_class(self):
         src = """
@@ -474,9 +473,9 @@ class MyContract(gl.Contract):
         gl.eq_principle_strict_eq(self.external)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "self.external not defined in class body — conservative, must not flag"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "self.external not defined in class body — conservative, must not flag"
 
     # ------------------------------------------------------------------
     # CHANGE 3 / CHANGE 4: alias and nondet source list coverage
@@ -490,9 +489,9 @@ def fn():
 gl.eq_principle.strict_eq(fn)
 """
         ws = check_eq_strict_mismatch(src)
-        assert not any(w.code == "GL-S03" for w in ws), (
-            "my_llm.exec_prompt is a third-party call — must not match GL-S03 nondet list"
-        )
+        assert not any(
+            w.code == "GL-S03" for w in ws
+        ), "my_llm.exec_prompt is a third-party call — must not match GL-S03 nondet list"
 
     def test_flags_get_webpage_v010_raw_return(self):
         src = """
@@ -502,9 +501,9 @@ def fn():
 gl.eq_principle_strict_eq(fn)
 """
         ws = check_eq_strict_mismatch(src)
-        assert any(w.code == "GL-S03" for w in ws), (
-            "gl.get_webpage (v0.1.0 API) raw return must flag GL-S03"
-        )
+        assert any(
+            w.code == "GL-S03" for w in ws
+        ), "gl.get_webpage (v0.1.0 API) raw return must flag GL-S03"
 
     def test_message_contains_call_name_and_line(self):
         src = """
@@ -600,8 +599,8 @@ class TestFormatVscodeJsonGLS03:
             warnings=[{"code": "GL-S03", "msg": "test message", "line": 1, "col": 0}],
         )
         output = json.loads(format_vscode_json(result))
-        assert output["results"][0]["severity"] == "error", (
-            "GL-S03 must be serialized as 'error' by format_vscode_json"
-        )
+        assert (
+            output["results"][0]["severity"] == "error"
+        ), "GL-S03 must be serialized as 'error' by format_vscode_json"
         assert output["summary"]["by_severity"]["error"] == 1
         assert output["summary"]["by_severity"]["warning"] == 0

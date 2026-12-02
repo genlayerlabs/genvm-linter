@@ -15,8 +15,7 @@ _VERSION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _BRANCH_PATTERN = re.compile(
-    r"^v(?P<major>0|[1-9][0-9]*)\."
-    r"(?P<minor>0|[1-9][0-9]*)(?P<dev>-dev)?$"
+    r"^v(?P<major>0|[1-9][0-9]*)\." r"(?P<minor>0|[1-9][0-9]*)(?P<dev>-dev)?$"
 )
 
 

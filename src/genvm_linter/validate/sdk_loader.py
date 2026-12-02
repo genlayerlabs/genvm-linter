@@ -5,8 +5,9 @@ import os
 import re
 import sys
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from unittest.mock import MagicMock
 
 from .artifacts import (
@@ -45,7 +46,7 @@ def parse_contract_header(contract_path: Path) -> dict[str, str]:
     depends_pattern = r'"Depends":\s*"([^:]+):([^"]+)"'
     matches = re.findall(depends_pattern, header_text)
 
-    return {name: hash_val for name, hash_val in matches}
+    return dict(matches)
 
 
 def setup_wasi_mocks():
@@ -154,12 +155,15 @@ def _pin_runner(
 
 def _import_get_schema() -> Callable[[type], dict[str, Any]]:
     """Import get_schema from the current SDK or its legacy location."""
+    # The SDK is downloaded at runtime, so it is not installed for pyright
     try:
-        from genlayer._internal.get_schema import get_schema
+        from genlayer._internal.get_schema import (  # pyright: ignore[reportMissingImports]
+            get_schema,
+        )
     except ModuleNotFoundError as exc:
         if exc.name not in {"genlayer._internal", "genlayer._internal.get_schema"}:
             raise
-        from genlayer.py.get_schema import get_schema
+        from genlayer.py.get_schema import get_schema  # pyright: ignore[reportMissingImports]
     return get_schema
 
 

@@ -96,10 +96,7 @@ def catalog_from_layout(index: dict[str, list[str]]) -> RunnerCatalog:
     by_line: dict[str, dict[str, list[str]]] = {}
     for runner_type, paths in index.items():
         for path in paths:
-            if path.startswith("runners/"):
-                line = LAYOUT_LINE
-            else:
-                line = path.split("/")[1]
+            line = LAYOUT_LINE if path.startswith("runners/") else path.split("/")[1]
             by_line.setdefault(line, {}).setdefault(runner_type, []).append(
                 runner_hash_from_archive_path(path)
             )

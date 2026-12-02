@@ -32,9 +32,15 @@ uv sync --group dev
 uv run pre-commit install
 ```
 
-`.pre-commit-config.yaml` fixes trailing whitespace and final newlines, checks JSON, TOML and YAML, checks local
-Markdown links and checks commit messages, see [committing.md](committing.md). `uv run pre-commit run --all-files` runs
-them on the whole tree, as CI does, with the `pre-commit` version from `uv.lock`
+`.pre-commit-config.yaml` formats Python with Black, lints it with Ruff (`--fix`), type checks `src/`, `tests/` and
+`support/` with Pyright, fixes trailing whitespace and final newlines, checks local Markdown links and checks commit
+messages, see [committing.md](committing.md). `uv run pre-commit run --all-files` runs them on the whole tree, as CI
+does, with the `pre-commit` version from `uv.lock`
+
+Black, Ruff and Pyright read their settings from `pyproject.toml`; the line length is 100. Pyright checks against
+Python 3.10, the oldest supported, and runs from `.venv/` with the version from `uv.lock`, so run
+`uv sync --group dev` first. The GenLayer SDK is only downloaded at runtime, so an import of it carries
+`# pyright: ignore[reportMissingImports]`. Every suppression names its rule and gives a reason
 
 ## Building
 
