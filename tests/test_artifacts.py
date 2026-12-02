@@ -6,6 +6,9 @@ import json
 import tarfile
 import urllib.error
 import zipfile
+from pathlib import Path
+
+import pytest
 
 from genvm_linter.validate import artifacts
 
@@ -265,6 +268,10 @@ class TestDownloadArtifacts:
     def _http_404(url):
         return urllib.error.HTTPError(url, 404, "Not Found", {}, None)
 
+    @pytest.fixture(autouse=True)
+    def _no_metadata(self, monkeypatch):
+        monkeypatch.setattr(artifacts, "_download_metadata", lambda _version: None)
+
     def test_returns_cached_tarball_without_downloading(self, monkeypatch, tmp_path):
         monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path)
         cached = tmp_path / f"{artifacts._cache_prefix()}v0.2.16.tar.xz"
@@ -328,6 +335,105 @@ class TestDownloadArtifacts:
             raise AssertionError("expected FileNotFoundError")
 
 
+def _write_tar_xz(path: Path, members: dict[str, bytes]) -> None:
+    with tarfile.open(path, mode="w:xz") as archive:
+        for name, payload in members.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(payload)
+            archive.addfile(member, io.BytesIO(payload))
+
+
+class TestDownloadMetadata:
+    """Runner indexes come from the first platform archive a release ships."""
+
+    PLATFORM_ARCHIVE = {
+        "bin/genvm-manager": b"binary",
+        "data/manifest.yaml": b"executor_versions: {}",
+        "executor/v0.4.0/bin/genvm": b"binary",
+        "executor/v0.4.0/data/all.json": b'{"py-genlayer": {"latest": "aa", "versions": {}}}',
+        "executor/v0.2.17/data/latest.json": b'{"py-genlayer": "bb"}',
+    }
+
+    def test_extracts_only_executor_indexes_from_first_shipped_platform(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
+        tried = []
+
+        def _download(url, dest, progress_callback=None):
+            tried.append(url.rsplit("/", 1)[-1])
+            if len(tried) == 1:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            _write_tar_xz(dest, self.PLATFORM_ARCHIVE)
+
+        monkeypatch.setattr(artifacts, "_download_to", _download)
+
+        metadata = artifacts._download_metadata("v0.6.0")
+
+        assert tried == list(artifacts.PLATFORM_ASSETS[:2])
+        assert metadata == artifacts.get_metadata_dir("v0.6.0")
+        files = [p for p in metadata.rglob("*") if p.is_file()]
+        assert sorted(p.relative_to(metadata).as_posix() for p in files) == [
+            "executor/v0.2.17/data/latest.json",
+            "executor/v0.4.0/data/all.json",
+        ]
+
+        def _fail(*_a, **_k):
+            raise AssertionError("cached indexes must not be downloaded again")
+
+        monkeypatch.setattr(artifacts, "_download_to", _fail)
+        assert artifacts._download_metadata("v0.6.0") == metadata
+
+    def test_release_without_platform_archives_is_remembered(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
+        tried = []
+
+        def _download(url, dest, progress_callback=None):
+            tried.append(url)
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+        monkeypatch.setattr(artifacts, "_download_to", _download)
+
+        metadata = artifacts._download_metadata("v0.2.16")
+        assert artifacts._download_metadata("v0.2.16") == metadata
+
+        assert len(tried) == len(artifacts.PLATFORM_ASSETS)
+        assert list(metadata.iterdir()) == []
+        assert "ships none of" in capsys.readouterr().err
+
+    def test_network_failure_is_not_remembered(self, monkeypatch, tmp_path, capsys):
+        monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
+
+        def _download(url, dest, progress_callback=None):
+            raise urllib.error.URLError("offline")
+
+        monkeypatch.setattr(artifacts, "_download_to", _download)
+
+        assert artifacts._download_metadata("v0.6.0") is None
+        assert not artifacts.get_metadata_dir("v0.6.0").exists()
+        assert "could not fetch" in capsys.readouterr().err
+
+    def test_bundle_catalog_reads_cached_indexes(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
+        data = artifacts.get_metadata_dir("v0.6.0") / "executor" / "v0.4.0" / "data"
+        data.mkdir(parents=True)
+        (data / "all.json").write_text(
+            '{"py-genlayer": {"latest": "kz", "versions": {"kz": {}, "aa": {}}}}'
+        )
+
+        def _fail(_path):
+            raise AssertionError("indexes must win over the bundle layout")
+
+        monkeypatch.setattr(artifacts, "_get_runner_index", _fail)
+
+        catalog = artifacts.runner_catalog(artifacts.get_tarball_path("v0.6.0"))
+
+        assert catalog.newest("py-genlayer").latest == {"py-genlayer": "kz"}
+        assert catalog.line_of("py-genlayer", "aa").version == "v0.4.0"
+
+
 class TestRunnerPathLookup:
     """Runner lookup supports current and manager legacy bundle layouts."""
 
@@ -388,20 +494,24 @@ class TestRunnerPathLookup:
         assert index["py-genlayer"] == [legacy_path]
         assert (extracted / "runner.json").read_bytes() == b'{"Seq": []}'
 
-    def test_find_latest_runner_prefers_current_layout(self, monkeypatch, tmp_path):
+    def test_layout_catalog_ranks_current_layout_newest(self, monkeypatch, tmp_path):
         tarball_path = tmp_path / "bundle.tar.xz"
+        monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
         monkeypatch.setattr(
             artifacts,
             "_get_runner_index",
             lambda _path: {
                 "py-genlayer": [
-                    "executor/v0.2.17/legacy-runners/py-genlayer/1j/legacy.tar",
                     "runners/py-genlayer/5j/current.zip",
+                    "executor/v0.2.17/legacy-runners/py-genlayer/1j/legacy.tar",
                 ]
             },
         )
 
-        assert artifacts.find_latest_runner(tarball_path, "py-genlayer") == "5jcurrent"
+        catalog = artifacts.runner_catalog(tarball_path)
+
+        assert catalog.newest("py-genlayer").latest["py-genlayer"] == "5jcurrent"
+        assert catalog.line_of("py-genlayer", "1jlegacy").version == "v0.2.17"
 
     def test_rejects_zip_members_outside_the_runner_cache(self, tmp_path):
         inner_bytes = io.BytesIO()

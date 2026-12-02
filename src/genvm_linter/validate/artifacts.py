@@ -1,5 +1,6 @@
 """Download and cache GenVM release artifacts."""
 
+import http.client
 import io
 import json
 import os
@@ -12,6 +13,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .catalog import (
+    RunnerCatalog,
+    catalog_from_layout,
+    load_catalog,
+    version_sort_key,
+)
+
 CACHE_DIR = Path.home() / ".cache" / "genvm-linter"
 GENVM_REPO = os.environ.get("GENVM_REPO", "genlayerlabs/genvm-manager")
 GITHUB_RELEASES_URL = f"https://github.com/{GENVM_REPO}/releases"
@@ -19,6 +27,13 @@ GITHUB_API_RELEASES = f"https://api.github.com/repos/{GENVM_REPO}/releases"
 
 # GenVM 0.3.0 renamed this bundle from genvm-universal.tar.xz; newest name first.
 RUNNER_BUNDLE_ASSETS = ("genvm-runners-all.tar.xz", "genvm-universal.tar.xz")
+# Runner indexes ship only in platform archives, identical across platforms; smallest first.
+PLATFORM_ASSETS = (
+    "genvm-arm64-macos.tar.xz",
+    "genvm-arm64-linux.tar.xz",
+    "genvm-amd64-linux.tar.xz",
+)
+EXECUTOR_INDEX_MEMBER = re.compile(r"executor/v[0-9][A-Za-z0-9.+-]*/data/[A-Za-z0-9_-]+\.json")
 GENVM_VERSION_ENV = "GENVM_VERSION"
 GENVM_ALLOW_PRERELEASE_ENV = "GENVM_ALLOW_PRERELEASE"
 GENVM_SOURCE_MODE_ENV = "GENVM_SOURCE_MODE"
@@ -90,11 +105,6 @@ def get_latest_version() -> str:
     return FALLBACK_VERSION
 
 
-def _version_sort_key(version: str) -> tuple[int, ...]:
-    """Numeric-component sort key so v0.2.16 ranks above v0.2.9."""
-    return tuple(int(n) for n in re.findall(r"\d+", version))
-
-
 def _cache_repo_slug() -> str:
     """Filesystem-safe form of GENVM_REPO, used to namespace cached bundles."""
     return GENVM_REPO.replace("/", "-")
@@ -132,7 +142,7 @@ def list_cached_versions() -> list[str]:
     for f in cache_dir.glob(f"{prefix}*.tar.xz"):
         version = f.name[len(prefix) :].replace(".tar.xz", "")
         versions.append(version)
-    return sorted(versions, key=_version_sort_key, reverse=True)
+    return sorted(versions, key=version_sort_key, reverse=True)
 
 
 def resolve_version() -> str:
@@ -196,7 +206,7 @@ def _download_to(url: str, dest: Path, progress_callback=None) -> None:
 
 def download_artifacts(version: str | None = None, progress_callback=None) -> Path:
     """
-    Download genvm-universal.tar.xz from GitHub releases.
+    Download a release's runner bundle and its executor runner indexes.
 
     Args:
         version: GenVM version (e.g., "v0.2.12"). If None, uses latest.
@@ -208,8 +218,13 @@ def download_artifacts(version: str | None = None, progress_callback=None) -> Pa
     if version is None:
         version = resolve_version()
 
-    tarball_path = get_tarball_path(version)
+    tarball_path = _download_runner_bundle(version, progress_callback)
+    _download_metadata(version)
+    return tarball_path
 
+
+def _download_runner_bundle(version: str, progress_callback) -> Path:
+    tarball_path = get_tarball_path(version)
     if tarball_path.exists():
         return tarball_path
 
@@ -228,6 +243,73 @@ def download_artifacts(version: str | None = None, progress_callback=None) -> Pa
     raise FileNotFoundError(
         f"No GenVM runner bundle for {version}; tried {', '.join(RUNNER_BUNDLE_ASSETS)}"
     ) from last_error
+
+
+def get_metadata_dir(version: str) -> Path:
+    """Where a release's `executor/<version>/data/*.json` indexes are cached."""
+    return get_cache_dir() / "metadata" / _extracted_namespace(version)
+
+
+def _extract_executor_indexes(archive_path: Path, destination: Path) -> None:
+    destination.mkdir(parents=True)
+    with tarfile.open(archive_path, "r|xz") as archive:
+        for member in archive:
+            if not member.isfile() or not EXECUTOR_INDEX_MEMBER.fullmatch(member.name):
+                continue
+            source = archive.extractfile(member)
+            if source is None:
+                continue
+            target = destination / member.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read())
+
+
+def _download_metadata(version: str) -> Path | None:
+    """Cache the runner indexes from the first platform archive the release ships.
+
+    Returns None when they are unavailable; runner selection then falls back to
+    the bundle layout.
+    """
+    destination = get_metadata_dir(version)
+    if destination.is_dir():
+        return destination
+
+    try:
+        for asset in PLATFORM_ASSETS:
+            url = f"{GITHUB_RELEASES_URL}/download/{version}/{asset}"
+            with tempfile.TemporaryDirectory(dir=get_cache_dir()) as tmp:
+                archive_path = Path(tmp) / asset
+                try:
+                    _download_to(url, archive_path)
+                except urllib.error.HTTPError as e:
+                    if e.code == 404:
+                        continue
+                    raise
+                staging = Path(tmp) / "metadata"
+                _extract_executor_indexes(archive_path, staging)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.replace(staging, destination)
+                except OSError:
+                    if not destination.is_dir():
+                        raise
+                return destination
+    except (OSError, tarfile.TarError, urllib.error.URLError, http.client.HTTPException) as exc:
+        print(
+            f"Warning: could not fetch GenVM {version} runner indexes ({exc}); "
+            "inferring runner versions from the bundle layout",
+            file=sys.stderr,
+        )
+        return None
+
+    print(
+        f"Warning: GenVM {version} ships none of {', '.join(PLATFORM_ASSETS)}; "
+        "inferring runner versions from the bundle layout",
+        file=sys.stderr,
+    )
+    # An empty directory records the absence so later runs do not ask again.
+    destination.mkdir(parents=True, exist_ok=True)
+    return destination
 
 
 def _configured_prebuilt_root() -> tuple[str, Path] | None:
@@ -320,22 +402,6 @@ def list_available_versions() -> list[dict]:
     ]
 
 
-def hash_to_tar_path(runner_type: str, hash_val: str) -> str:
-    """
-    Convert a dependency hash to the legacy current-layout tar path.
-
-    Example:
-      py-lib-genlayer-std, 0asq35p8mzlzwgxcrx5v51srnsqyj72cq7993way1vqddwxcvkq4
-      -> runners/py-lib-genlayer-std/0a/sq35p8mzlzwgxcrx5v51srnsqyj72cq7993way1vqddwxcvkq4.tar
-
-    New GenVM releases use zip archives; use hash_to_runner_paths() when
-    resolving a runner from a bundle.
-    """
-    dir_prefix = hash_val[:2]
-    file_suffix = hash_val[2:]
-    return f"runners/{runner_type}/{dir_prefix}/{file_suffix}.tar"
-
-
 def hash_to_runner_paths(runner_type: str, hash_val: str) -> list[str]:
     """Return supported current-layout paths, newest format first."""
     dir_prefix = hash_val[:2]
@@ -405,12 +471,6 @@ def _get_runner_index(artifact_path: Path) -> dict[str, list[str]]:
     return _get_bundle_runner_index(artifact_path)
 
 
-def _runner_hash_from_archive_path(archive_path: str) -> str:
-    """Recover a runner hash from either supported bundle member layout."""
-    parts = archive_path.split("/")
-    return parts[-2] + Path(parts[-1]).stem
-
-
 def _select_runner_archive_path(
     runner_paths: list[str],
     runner_type: str,
@@ -452,19 +512,29 @@ def _find_runner_archive_path(
     return _select_runner_archive_path(runners, runner_type, hash_val)
 
 
-def find_latest_runner(artifact_path: Path, runner_type: str) -> str | None:
-    """Find the latest version hash for a runner type in the artifact source.
+def runner_catalog(artifact_path: Path) -> RunnerCatalog:
+    """Runner versions per executor line, from the shipped indexes when present.
 
-    Release bundles use a cached index file, avoiding repeat decompression.
+    A prebuilt tree carries them itself; a release bundle uses the indexes that
+    download_artifacts() cached next to it.
     """
-    index = _get_runner_index(artifact_path)
-    runners = index.get(runner_type, [])
-
-    if runners:
-        current_runners = [path for path in runners if path.startswith("runners/")]
-        latest = (current_runners or runners)[-1]
-        return _runner_hash_from_archive_path(latest)
-    return None
+    if artifact_path.is_dir():
+        index_root: Path | None = artifact_path
+    else:
+        version = _cached_bundle_version(artifact_path)
+        index_root = get_metadata_dir(version) if version is not None else None
+    try:
+        catalog = load_catalog(index_root) if index_root is not None else None
+    except ValueError as exc:
+        print(
+            f"Warning: ignoring unreadable runner indexes under {index_root} ({exc}); "
+            "inferring runner versions from the bundle layout",
+            file=sys.stderr,
+        )
+        catalog = None
+    if catalog is not None:
+        return catalog
+    return catalog_from_layout(_get_runner_index(artifact_path))
 
 
 def extract_runner(artifact_path: Path, runner_type: str, hash_val: str) -> Path:
@@ -577,12 +647,13 @@ def clean_cache(
             f.unlink()
             files_deleted += 1
 
-    # Clean extracted directories
-    extracted_dir = get_cache_dir() / "extracted"
-    if extracted_dir.exists():
-        kept_namespaces = {_extracted_namespace(version) for version in keep}
-        current_namespace_prefix = f"{_cache_repo_slug()}-"
-        for d in extracted_dir.iterdir():
+    # Clean extracted runners and runner indexes
+    kept_namespaces = {_extracted_namespace(version) for version in keep}
+    current_namespace_prefix = f"{_cache_repo_slug()}-"
+    for namespaced_dir in (get_cache_dir() / "extracted", get_cache_dir() / "metadata"):
+        if not namespaced_dir.exists():
+            continue
+        for d in namespaced_dir.iterdir():
             if (
                 d.is_dir()
                 and d.name.startswith(current_namespace_prefix)
