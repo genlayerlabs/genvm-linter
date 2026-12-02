@@ -3,69 +3,114 @@
 import ast
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 from .ast_utils import is_contract_subclass
 
 # Modules that are forbidden in GenLayer contracts (non-deterministic)
-FORBIDDEN_MODULES = frozenset({
-    "random",
-    "os",
-    "sys",
-    "subprocess",
-    "threading",
-    "multiprocessing",
-    "asyncio",
-    "socket",
-    "http",
-    "requests",
-    "pickle",
-    "shelve",
-    "sqlite3",
-    "tempfile",
-    "shutil",
-    "glob",
-    "pathlib",
-    "io",
-    "builtins",
-})
+FORBIDDEN_MODULES = frozenset(
+    {
+        "random",
+        "os",
+        "sys",
+        "subprocess",
+        "threading",
+        "multiprocessing",
+        "asyncio",
+        "socket",
+        "http",
+        "requests",
+        "pickle",
+        "shelve",
+        "sqlite3",
+        "tempfile",
+        "shutil",
+        "glob",
+        "pathlib",
+        "io",
+        "builtins",
+    }
+)
 
 # Modules that look forbidden but are actually safe
-ALLOWED_MODULES = frozenset({
-    "urllib.parse",  # Deterministic URL parsing, no network
-})
+ALLOWED_MODULES = frozenset(
+    {
+        "urllib.parse",  # Deterministic URL parsing, no network
+    }
+)
 
 # Specific attributes/functions that are non-deterministic
 # Note: datetime.now() is OK in GenLayer - SDK provides deterministic version
-FORBIDDEN_CALLS = frozenset({
-    "time.time",
-    "time.localtime",
-    "time.gmtime",
-    "uuid.uuid1",
-    "uuid.uuid4",
-})
+FORBIDDEN_CALLS = frozenset(
+    {
+        "time.time",
+        "time.localtime",
+        "time.gmtime",
+        "uuid.uuid1",
+        "uuid.uuid4",
+    }
+)
 
 # Built-in Python exception types that should not be raised in contracts.
 # These crash the GenVM WASM runtime (generic exit_code 1), lose the error
 # message, break consensus, and break downstream error parsing.
 # Use gl.vm.UserError("message") instead.
-BUILTIN_EXCEPTIONS = frozenset({
-    "BaseException", "Exception", "ArithmeticError", "AssertionError",
-    "AttributeError", "BlockingIOError", "BrokenPipeError", "BufferError",
-    "ChildProcessError", "ConnectionAbortedError", "ConnectionError",
-    "ConnectionRefusedError", "ConnectionResetError", "EOFError",
-    "FileExistsError", "FileNotFoundError", "FloatingPointError",
-    "GeneratorExit", "IOError", "ImportError", "IndexError",
-    "InterruptedError", "IsADirectoryError", "KeyError",
-    "KeyboardInterrupt", "LookupError", "MemoryError",
-    "ModuleNotFoundError", "NameError", "NotADirectoryError",
-    "NotImplementedError", "OSError", "OverflowError", "PermissionError",
-    "ProcessLookupError", "RecursionError", "ReferenceError",
-    "RuntimeError", "StopAsyncIteration", "StopIteration", "SyntaxError",
-    "SystemError", "SystemExit", "TimeoutError", "TypeError",
-    "UnboundLocalError", "UnicodeDecodeError", "UnicodeEncodeError",
-    "UnicodeError", "UnicodeTranslateError", "ValueError",
-    "ZeroDivisionError",
-})
+BUILTIN_EXCEPTIONS = frozenset(
+    {
+        "BaseException",
+        "Exception",
+        "ArithmeticError",
+        "AssertionError",
+        "AttributeError",
+        "BlockingIOError",
+        "BrokenPipeError",
+        "BufferError",
+        "ChildProcessError",
+        "ConnectionAbortedError",
+        "ConnectionError",
+        "ConnectionRefusedError",
+        "ConnectionResetError",
+        "EOFError",
+        "FileExistsError",
+        "FileNotFoundError",
+        "FloatingPointError",
+        "GeneratorExit",
+        "IOError",
+        "ImportError",
+        "IndexError",
+        "InterruptedError",
+        "IsADirectoryError",
+        "KeyError",
+        "KeyboardInterrupt",
+        "LookupError",
+        "MemoryError",
+        "ModuleNotFoundError",
+        "NameError",
+        "NotADirectoryError",
+        "NotImplementedError",
+        "OSError",
+        "OverflowError",
+        "PermissionError",
+        "ProcessLookupError",
+        "RecursionError",
+        "ReferenceError",
+        "RuntimeError",
+        "StopAsyncIteration",
+        "StopIteration",
+        "SyntaxError",
+        "SystemError",
+        "SystemExit",
+        "TimeoutError",
+        "TypeError",
+        "UnboundLocalError",
+        "UnicodeDecodeError",
+        "UnicodeEncodeError",
+        "UnicodeError",
+        "UnicodeTranslateError",
+        "ValueError",
+        "ZeroDivisionError",
+    }
+)
 
 
 @dataclass
@@ -161,7 +206,7 @@ class SafetyChecker(ast.NodeVisitor):
         """Extract the full name of a function call."""
         if isinstance(node.func, ast.Name):
             return node.func.id
-        elif isinstance(node.func, ast.Attribute):
+        if isinstance(node.func, ast.Attribute):
             parts = []
             current = node.func
             while isinstance(current, ast.Attribute):
@@ -260,11 +305,14 @@ class CallGraphBuilder(ast.NodeVisitor):
                 if nested_name in self.calls:
                     return nested_name
             return name
-        elif isinstance(node.func, ast.Attribute):
+        if isinstance(node.func, ast.Attribute):
             # Handle self.method() -> ClassName.method
-            if isinstance(node.func.value, ast.Name) and node.func.value.id == "self":
-                if self.current_class:
-                    return f"{self.current_class}.{node.func.attr}"
+            if (
+                isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "self"
+                and self.current_class
+            ):
+                return f"{self.current_class}.{node.func.attr}"
             # Handle other attribute access
             parts = []
             current = node.func
@@ -324,11 +372,13 @@ class NondetCallFinder(ast.NodeVisitor):
         # Check if this is a gl.nondet.* call
         call_name = self._get_full_call_name(node)
         if call_name and call_name.startswith("gl.nondet."):
-            self.nondet_calls.append((
-                self._get_current_scope(),
-                node.lineno,
-                node.col_offset,
-            ))
+            self.nondet_calls.append(
+                (
+                    self._get_current_scope(),
+                    node.lineno,
+                    node.col_offset,
+                )
+            )
         self.generic_visit(node)
 
     def _get_full_call_name(self, node: ast.Call) -> str | None:
@@ -349,22 +399,24 @@ class SafeEntryPointFinder(ast.NodeVisitor):
 
     # Decorator names that mark a function as a safe entry point.
     # Must stay in sync with _STRICT_EQ_CALLS in GL-S03.
-    _STRICT_EQ_DECORATORS = frozenset({
-        "eq_principle_strict_eq",
-        "gl.eq_principle_strict_eq",
-        "gl.eq_principle.strict_eq",
-        "eq_principle.strict_eq",
-    })
+    _STRICT_EQ_DECORATORS = frozenset(
+        {
+            "eq_principle_strict_eq",
+            "gl.eq_principle_strict_eq",
+            "gl.eq_principle.strict_eq",
+            "eq_principle.strict_eq",
+        }
+    )
 
     # Patterns that mark safe entry points.
     # strict_eq entries must stay in sync with _STRICT_EQ_CALLS in GL-S03.
-    SAFE_PATTERNS = {
+    SAFE_PATTERNS: ClassVar[dict[str, list[int]]] = {
         "gl.vm.run_nondet": [0, 1],  # Both leader_fn and validator_fn args
         "gl.vm.run_nondet_unsafe": [0, 1],
-        "gl.eq_principle.strict_eq": [0],        # v0.1.3+ — first arg
-        "gl.eq_principle_strict_eq": [0],        # v0.1.0 gl attribute form
-        "eq_principle_strict_eq": [0],           # direct import alias
-        "eq_principle.strict_eq": [0],           # from genlayer.gl import eq_principle
+        "gl.eq_principle.strict_eq": [0],  # v0.1.3+ — first arg
+        "gl.eq_principle_strict_eq": [0],  # v0.1.0 gl attribute form
+        "eq_principle_strict_eq": [0],  # direct import alias
+        "eq_principle.strict_eq": [0],  # from genlayer.gl import eq_principle
         "gl.eq_principle.prompt_comparative": [0],
         "gl.eq_principle.prompt_non_comparative": [0],
     }
@@ -489,19 +541,23 @@ def is_reachable(call_graph: dict[str, set[str]], sources: set[str], target: str
 
 
 # Calls that spawn non-deterministic blocks
-NONDET_SPAWN_CALLS = frozenset({
-    "gl.vm.run_nondet",
-    "gl.vm.run_nondet_unsafe",
-    "gl.eq_principle.strict_eq",
-    "gl.eq_principle.prompt_comparative",
-    "gl.eq_principle.prompt_non_comparative",
-})
+NONDET_SPAWN_CALLS = frozenset(
+    {
+        "gl.vm.run_nondet",
+        "gl.vm.run_nondet_unsafe",
+        "gl.eq_principle.strict_eq",
+        "gl.eq_principle.prompt_comparative",
+        "gl.eq_principle.prompt_non_comparative",
+    }
+)
 
 # Calls that access other contracts
-CONTRACT_ACCESS_CALLS = frozenset({
-    "gl.get_contract_at",
-    "genlayer.get_contract_at",
-})
+CONTRACT_ACCESS_CALLS = frozenset(
+    {
+        "gl.get_contract_at",
+        "genlayer.get_contract_at",
+    }
+)
 
 # Error messages per code
 _NONDET_MESSAGES = {
@@ -511,16 +567,18 @@ _NONDET_MESSAGES = {
     "E026": "storage writes are forbidden in non-deterministic contexts",
 }
 
-_STORAGE_MUTATOR_METHODS = frozenset({
-    "append",
-    "clear",
-    "extend",
-    "insert",
-    "pop",
-    "remove",
-    "setdefault",
-    "update",
-})
+_STORAGE_MUTATOR_METHODS = frozenset(
+    {
+        "append",
+        "clear",
+        "extend",
+        "insert",
+        "pop",
+        "remove",
+        "setdefault",
+        "update",
+    }
+)
 
 
 def _find_evm_interface_classes(tree: ast.Module) -> set[str]:
@@ -564,10 +622,15 @@ class ForbiddenInNondetFinder(ast.NodeVisitor):
         return self.function_stack[-1] if self.function_stack else None
 
     def _add(self, code: str, desc: str, node: ast.expr | ast.stmt):
-        self.findings.append((
-            code, desc, self._get_current_scope(),
-            node.lineno, node.col_offset,
-        ))
+        self.findings.append(
+            (
+                code,
+                desc,
+                self._get_current_scope(),
+                node.lineno,
+                node.col_offset,
+            )
+        )
 
     def visit_ClassDef(self, node: ast.ClassDef):
         old_class = self.current_class
@@ -593,10 +656,7 @@ class ForbiddenInNondetFinder(ast.NodeVisitor):
             self._add("E023", ".emit()", node)
 
         # E026: mutating a container stored on self is a storage write too.
-        if (
-            isinstance(node.func, ast.Attribute)
-            and node.func.attr in _STORAGE_MUTATOR_METHODS
-        ):
+        if isinstance(node.func, ast.Attribute) and node.func.attr in _STORAGE_MUTATOR_METHODS:
             field = self._self_storage_field(node.func.value)
             if field:
                 self._add("E026", f"self.{field}.{node.func.attr}()", node)
@@ -633,9 +693,12 @@ class ForbiddenInNondetFinder(ast.NodeVisitor):
 
     def _self_storage_field(self, node: ast.expr) -> str | None:
         """If node is self.xxx or self.xxx[...], return the field name."""
-        if isinstance(node, ast.Attribute):
-            if isinstance(node.value, ast.Name) and node.value.id == "self":
-                return node.attr
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "self"
+        ):
+            return node.attr
         if isinstance(node, ast.Subscript):
             return self._self_storage_field(node.value)
         return None
@@ -692,12 +755,14 @@ def check_forbidden_in_nondet(source: str) -> list[SafetyWarning]:
         if func_name is None:
             continue  # Module-level — not in a nondet block
         if is_reachable(call_graph, all_safe, func_name):
-            warnings.append(SafetyWarning(
-                code=code,
-                msg=f"{desc} in '{func_name}' reachable from non-deterministic block; {_NONDET_MESSAGES[code]}",
-                line=line,
-                col=col,
-            ))
+            warnings.append(
+                SafetyWarning(
+                    code=code,
+                    msg=f"{desc} in '{func_name}' reachable from non-deterministic block; {_NONDET_MESSAGES[code]}",
+                    line=line,
+                    col=col,
+                )
+            )
 
     return warnings
 
@@ -737,19 +802,23 @@ def check_nondet_outside_eq_principle(source: str) -> list[SafetyWarning]:
     for func_name, line, col in nondet_calls:
         if func_name is None:
             # Module-level nondet call - always error
-            warnings.append(SafetyWarning(
-                code="E010",
-                msg="gl.nondet.* call at module level (must be in equivalence principle block)",
-                line=line,
-                col=col,
-            ))
+            warnings.append(
+                SafetyWarning(
+                    code="E010",
+                    msg="gl.nondet.* call at module level (must be in equivalence principle block)",
+                    line=line,
+                    col=col,
+                )
+            )
         elif not is_reachable(call_graph, all_safe, func_name):
-            warnings.append(SafetyWarning(
-                code="E010",
-                msg=f"gl.nondet.* call in '{func_name}' not reachable from equivalence principle block",
-                line=line,
-                col=col,
-            ))
+            warnings.append(
+                SafetyWarning(
+                    code="E010",
+                    msg=f"gl.nondet.* call in '{func_name}' not reachable from equivalence principle block",
+                    line=line,
+                    col=col,
+                )
+            )
 
     return warnings
 
@@ -821,30 +890,34 @@ def _full_call_name(node: ast.Call) -> str:
 
 # SDK nondeterministic calls — explicit names only (v0.1.0 and v0.1.3+ APIs).
 # No prefix or wildcard matching; only the exact names listed here are in scope.
-_S03_NONDET_CALLS = frozenset({
-    # v0.1.0 — get_webpage is the direct predecessor of nondet.web.render;
-    # both capture rendered page output, not stable API responses
-    "get_webpage",
-    "gl.get_webpage",
-    "genlayer.get_webpage",
-    # exec_prompt — LLM call, always nondeterministic
-    "exec_prompt",
-    "gl.exec_prompt",
-    "genlayer.exec_prompt",
-    # v0.1.3+ equivalents
-    "gl.nondet.exec_prompt",
-    "gl.nondet.web.render",
-    "genlayer.gl.nondet.exec_prompt",
-    "genlayer.gl.nondet.web.render",
-})
+_S03_NONDET_CALLS = frozenset(
+    {
+        # v0.1.0 — get_webpage is the direct predecessor of nondet.web.render;
+        # both capture rendered page output, not stable API responses
+        "get_webpage",
+        "gl.get_webpage",
+        "genlayer.get_webpage",
+        # exec_prompt — LLM call, always nondeterministic
+        "exec_prompt",
+        "gl.exec_prompt",
+        "genlayer.exec_prompt",
+        # v0.1.3+ equivalents
+        "gl.nondet.exec_prompt",
+        "gl.nondet.web.render",
+        "genlayer.gl.nondet.exec_prompt",
+        "genlayer.gl.nondet.web.render",
+    }
+)
 
 # strict_eq patterns — v0.1.0, v0.1.3+, and aliased import forms
-_STRICT_EQ_CALLS = frozenset({
-    "eq_principle_strict_eq",           # direct import alias
-    "gl.eq_principle_strict_eq",        # v0.1.0 — gl module attribute form
-    "gl.eq_principle.strict_eq",        # v0.1.3+
-    "eq_principle.strict_eq",           # from genlayer.gl import eq_principle
-})
+_STRICT_EQ_CALLS = frozenset(
+    {
+        "eq_principle_strict_eq",  # direct import alias
+        "gl.eq_principle_strict_eq",  # v0.1.0 — gl module attribute form
+        "gl.eq_principle.strict_eq",  # v0.1.3+
+        "eq_principle.strict_eq",  # from genlayer.gl import eq_principle
+    }
+)
 
 _GL_S03_MSG = (
     "GL-S03: eq_principle_strict_eq on line {line} wraps a function "
@@ -939,9 +1012,8 @@ def _collect_var_assigns(
                 if stmt.value and isinstance(stmt.target, ast.Name):
                     hit = _s03_nondet_call(stmt.value)
                     record(stmt.target.id, hit if hit else (None, stmt.lineno))
-            elif isinstance(stmt, ast.AugAssign):
-                if isinstance(stmt.target, ast.Name):
-                    record(stmt.target.id, (None, stmt.lineno))
+            elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
+                record(stmt.target.id, (None, stmt.lineno))
             for body in _get_compound_bodies(stmt):
                 scan(body)
 
@@ -1045,16 +1117,18 @@ def check_eq_strict_mismatch(source: str) -> list[SafetyWarning]:
 
     def _emit(line: int, col: int, result: tuple[str, int]) -> None:
         call_name, nondet_line = result
-        warnings.append(SafetyWarning(
-            code="GL-S03",
-            msg=_GL_S03_MSG.format(
+        warnings.append(
+            SafetyWarning(
+                code="GL-S03",
+                msg=_GL_S03_MSG.format(
+                    line=line,
+                    call_name=call_name,
+                    nondet_line=nondet_line,
+                ),
                 line=line,
-                call_name=call_name,
-                nondet_line=nondet_line,
-            ),
-            line=line,
-            col=col,
-        ))
+                col=col,
+            )
+        )
 
     def _resolve_arg(
         fn_arg: ast.expr,
@@ -1093,9 +1167,7 @@ def check_eq_strict_mismatch(source: str) -> list[SafetyWarning]:
             self._check_decorators(node)
             self.generic_visit(node)
 
-        def _check_decorators(
-            self, node: ast.FunctionDef | ast.AsyncFunctionDef
-        ) -> None:
+        def _check_decorators(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
             for dec in node.decorator_list:
                 if _decorator_name(dec) in _STRICT_EQ_CALLS:
                     result = _raw_nondet_in_func(node, func_defs)

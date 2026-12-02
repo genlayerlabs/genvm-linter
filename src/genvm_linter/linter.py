@@ -5,11 +5,10 @@ Wraps the new lint/validate modules with the old GenVMLinter interface.
 """
 
 from pathlib import Path
-from typing import List, Optional, Union
 
-from .rules import Severity, ValidationResult
 from .lint.safety import check_safety
 from .lint.structure import check_structure
+from .rules import Severity, ValidationResult
 
 
 class GenVMLinter:
@@ -21,9 +20,8 @@ class GenVMLinter:
 
     def __init__(self):
         """Initialize the linter."""
-        pass
 
-    def lint_file(self, filepath: Union[str, Path]) -> List[ValidationResult]:
+    def lint_file(self, filepath: str | Path) -> list[ValidationResult]:
         """Lint a single Python file.
 
         Args:
@@ -62,9 +60,7 @@ class GenVMLinter:
 
         return self.lint_source(source_code, str(filepath))
 
-    def lint_source(
-        self, source_code: str, filename: Optional[str] = None
-    ) -> List[ValidationResult]:
+    def lint_source(self, source_code: str, filename: str | None = None) -> list[ValidationResult]:
         """Lint Python source code.
 
         Args:
@@ -74,7 +70,7 @@ class GenVMLinter:
         Returns:
             List of validation results
         """
-        results: List[ValidationResult] = []
+        results: list[ValidationResult] = []
 
         # Syntax check first
         try:
@@ -98,10 +94,11 @@ class GenVMLinter:
         # Safety checks (forbidden imports, non-determinism)
         safety_warnings = check_safety(source_code)
         for w in safety_warnings:
-            severity = Severity.ERROR if (
-                w.code.startswith("E")
-                or w.code == "GL-S03"
-            ) else Severity.WARNING
+            severity = (
+                Severity.ERROR
+                if (w.code.startswith("E") or w.code == "GL-S03")
+                else Severity.WARNING
+            )
             results.append(
                 ValidationResult(
                     rule_id=w.code,
@@ -117,9 +114,11 @@ class GenVMLinter:
         # Structure checks (contract class, decorators)
         structure_warnings = check_structure(source_code)
         for w in structure_warnings:
-            severity = Severity.ERROR if (
-                w.code.startswith("E") or w.code == "GL-S03"
-            ) else Severity.WARNING
+            severity = (
+                Severity.ERROR
+                if (w.code.startswith("E") or w.code == "GL-S03")
+                else Severity.WARNING
+            )
             results.append(
                 ValidationResult(
                     rule_id=w.code,
@@ -135,12 +134,12 @@ class GenVMLinter:
         return results
 
 
-def _get_suggestion(code: str) -> Optional[str]:
+def _get_suggestion(code: str) -> str | None:
     """Get suggestion text for a warning code."""
     suggestions = {
         "W001": "Remove the forbidden import. Use GenLayer SDK equivalents instead.",
         "W002": "Use deterministic alternatives from the GenLayer SDK.",
-        "W010": "Add contract header: # { \"Seq\": [{ \"Depends\": \"py-genlayer:...\" }] }",
+        "W010": 'Add contract header: # { "Seq": [{ "Depends": "py-genlayer:..." }] }',
         "W011": "Add py-genlayer dependency to contract header.",
         "E010": "Wrap gl.nondet.* calls in gl.eq_principle.* or gl.vm.run_nondet() for consensus.",
         "E011": "Move each contract class to its own file.",

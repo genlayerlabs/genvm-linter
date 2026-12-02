@@ -33,12 +33,9 @@ def _targets(text: str):
 
 def _clean(target: str) -> str:
     t = target.strip()
-    if t.startswith("<") and t.endswith(">"):
-        # Angle-bracketed targets may contain spaces; take them verbatim.
-        t = t[1:-1]
-    else:
-        # Drop an optional "title" suffix: [x](path "title") / (path 'title').
-        t = re.sub(r"""\s+["'].*$""", "", t)
+    # Angle-bracketed targets may contain spaces; take them verbatim. Otherwise drop
+    # an optional "title" suffix: [x](path "title") / (path 'title').
+    t = t[1:-1] if t.startswith("<") and t.endswith(">") else re.sub(r"""\s+["'].*$""", "", t)
     t = t.split("#", 1)[0]  # drop an in-page anchor: path#section -> path
     return urllib.parse.unquote(t)  # %20 -> space, etc.
 
