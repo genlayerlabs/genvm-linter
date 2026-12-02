@@ -1,3 +1,8 @@
+---
+name: genvm-lint
+description: Lint and validate GenLayer intelligent contracts and extract their ABI with the genvm-lint CLI. Use when writing, checking or debugging a GenLayer contract, or when asked for its schema or type errors.
+---
+
 # GenVM Lint - Contract Validation Skill
 
 Validate GenLayer intelligent contracts and extract ABI schemas.
@@ -24,7 +29,7 @@ genvm-lint lint <contract.py> --json
 
 Checks:
 - Forbidden imports (random, os, sys, subprocess, etc.)
-- Non-deterministic patterns (float usage)
+- Non-deterministic calls (time.time, uuid.uuid4)
 - Contract header structure
 
 ### Validate only (SDK semantic validation, ~200ms)
