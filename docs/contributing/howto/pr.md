@@ -9,15 +9,15 @@
 | Fix for an older line | that line's `vX.Y-dev`; port it forward in a separate PR |
 
 1. A PR opened against `main` is retargeted to the active dev branch by `Retarget main PRs`
-2. Only the promotion PR targets a stable branch, see [BRANCHING.md](../../BRANCHING.md). `Branch Policy` fails a PR
-   into the active line's `vX.Y` whose head is not `vX.Y-dev`
+2. Only the promotion PR targets a stable branch, see [release.md](releasing/release.md). `Branch Policy` enforces it
+   for every line: it fails a PR into `vX.Y` whose head is not `vX.Y-dev`
 
 ## Checks
 
 | Check | Gate | Trigger |
 |---|---|---|
 | `validate-end` | must pass | every push to the PR, and a title or base edit |
-| `E2E Tests` | advisory on a dev branch, required to merge into a stable branch | a `/run-e2e` comment by a member or collaborator |
+| `E2E Tests` | advisory on a dev branch, required to promote | a `/run-e2e` comment by a member or collaborator |
 
 `validate-end` closes the `Tests` workflow and passes only when all of its jobs pass: unit tests, pre-commit, branch
 policy, and commit messages, which checks every commit message and the PR title

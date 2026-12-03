@@ -44,7 +44,7 @@ Python 3.10, the oldest supported, and runs from `.venv/` with the version from 
 
 ## Building
 
-`uv build` writes the sdist and wheel to `dist/`
+`uv build` writes the sdist and wheel to `dist/`, as `publish.yml` does
 
 ## Using a Local Checkout From Another Project
 
