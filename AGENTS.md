@@ -30,7 +30,7 @@ a task has a how-to, a design question has an explanation
 | `src/genvm_linter/stubs.py` | SDK type stubs and Pyright setup for `typecheck`, `setup` and `stubs` |
 | `src/genvm_linter/linter.py`, `rules/` | Backwards-compatible `GenVMLinter` API for Studio |
 | `tests/` | Offline unit tests |
-| `support/scripts/` | Release tooling, branch policy and repository checks run by the git hooks |
+| `support/scripts/` | Release tooling and branch policy |
 | `support/ci/` | Data read by CI, such as `ACTIVE_DEV_BRANCH` |
 | `.agents/skills/` | Agent skills; `genvm-lint` is for linting contracts with the published CLI, not for changing this repository |
 
