@@ -1,26 +1,26 @@
-"""Regression tests for contract base detection across SDK eras."""
-
-import ast
+"""Contract classes are found by resolving their bases against the SDK, whatever the spelling."""
 
 import pytest
 
-from genvm_linter.lint.ast_utils import is_contract_subclass
 from genvm_linter.lint.safety import check_safety
 from genvm_linter.lint.structure import check_structure
 
+from .contracts import HEADERS
+
 
 @pytest.mark.parametrize(
-    "base",
+    ("line", "imports", "base"),
     [
-        "Contract",
-        "gl.Contract",
-        "gl.contract.Contract",
-        "genlayer.Contract",
-        "genlayer.contract.Contract",
+        ("v0.4", "", "gl.contract.Contract"),
+        ("v0.4", "import genlayer\n", "genlayer.contract.Contract"),
+        ("v0.4", "from genlayer.contract import Contract\n", "Contract"),
+        ("v0.4", "from genlayer.contract import Contract as Base\n", "Base"),
+        ("v0.3", "", "gl.contract.Contract"),
+        ("v0.2", "", "gl.Contract"),
     ],
 )
-def test_all_contract_base_spellings_enable_contract_scoped_rules(base):
-    source = f"""# {{ "Depends": "py-genlayer:test" }}
+def test_contract_spellings_enable_contract_scoped_rules(line, imports, base):
+    source = HEADERS[line] + imports + f"""
 class StoredValue:
     pass
 
@@ -28,10 +28,13 @@ class Storage({base}):
     count: int
     value: StoredValue
 
-    def missing_self():
+    def __init__(self):
         raise ValueError("bad")
-"""
 
+    @gl.public.view
+    def missing_self() -> int:
+        return 1
+"""
     structure_codes = {warning.code for warning in check_structure(source)}
     safety_codes = {warning.code for warning in check_safety(source)}
 
@@ -39,20 +42,17 @@ class Storage({base}):
     assert "W004" in safety_codes
 
 
-class TestNonContractBases:
-    """Guards against future over-broadening of CONTRACT_BASE_NAMES."""
+@pytest.mark.parametrize(
+    "base",
+    ["object", "Exception", "gl.chain.Event", "gl.storage.Root"],
+)
+def test_unrelated_bases_are_not_contracts(base):
+    source = HEADERS["v0.4"] + f"""
+class C({base}):
+    count: int
 
-    @pytest.mark.parametrize(
-        "source",
-        [
-            "class C(object): pass",
-            "class C: pass",
-            "class C(foo.bar.Baz): pass",
-            "class C(gl.contract.Other): pass",
-            "class C(other.contract.Contract): pass",
-            "class C(Contractish): pass",
-        ],
-    )
-    def test_unrelated_bases_are_not_contracts(self, source):
-        node = ast.parse(source).body[0]
-        assert is_contract_subclass(node) is False
+    def m():
+        raise ValueError("bad")
+"""
+    assert check_structure(source) == []
+    assert check_safety(source) == []

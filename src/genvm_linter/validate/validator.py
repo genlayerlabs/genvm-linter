@@ -1,11 +1,12 @@
 """Contract validation using SDK reflection."""
 
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .sdk_loader import find_contract_class, load_contract_module, load_sdk
+from .sdk_loader import find_contract_class, load_contract_module, load_sdk, unpack_contract_zip
 
 
 @dataclass
@@ -63,7 +64,30 @@ def validate_contract(
             ok=False,
             errors=[{"code": "E100", "msg": f"Contract not found: {contract_path}"}],
         )
+    if contract_path.is_dir():
+        return _validate(
+            contract_path, contract_path / "__init__.py", progress_callback, soften_sdk_warnings
+        )
+    if contract_path.suffix != ".zip":
+        return _validate(contract_path, contract_path, progress_callback, soften_sdk_warnings)
+    # a multi-file contract's archive runs as its `contract` package, unpacked before the SDK is fetched
+    with tempfile.TemporaryDirectory(prefix="genvm-lint-") as unpacked:
+        try:
+            main = unpack_contract_zip(contract_path, Path(unpacked))
+        except Exception as e:  # a damaged archive raises from zlib or zipfile alike
+            return ValidationResult(
+                ok=False,
+                errors=[{"code": "E104", "msg": f"Failed to load contract: {e}"}],
+            )
+        return _validate(contract_path, main, progress_callback, soften_sdk_warnings)
 
+
+def _validate(
+    contract_path: Path,
+    module_path: Path,
+    progress_callback: Callable[[int, int], None] | None,
+    soften_sdk_warnings: bool,
+) -> ValidationResult:
     # Load SDK
     try:
         get_schema, upgrade_notes = load_sdk(contract_path, progress_callback)
@@ -73,9 +97,9 @@ def validate_contract(
             errors=[{"code": "E101", "msg": f"Failed to load SDK: {e}"}],
         )
 
-    # Load contract module
+    # Load contract module; a multi-file contract runs as its package
     try:
-        module = load_contract_module(contract_path)
+        module = load_contract_module(module_path)
     except SyntaxError as e:
         return ValidationResult(
             ok=False,
