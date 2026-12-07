@@ -20,7 +20,8 @@
 | `E2E Tests` | advisory on a dev branch, required to promote | a `/run-e2e` comment by a member or collaborator |
 
 `validate-end` closes the `Tests` workflow and passes only when all of its jobs pass: unit tests, pre-commit, branch
-policy, and commit messages, which checks every commit message and the PR title
+policy, and commit messages, which checks every commit message, the PR title, the subject of a squash merge, and the
+body against `.github/pr-lint.toml`
 
 `E2E Tests` runs the PR against the full stack from [genlayer-e2e](https://github.com/genlayerlabs/genlayer-e2e). Only
 branches listed in its `release-trains.yaml` are enrolled; a PR into another branch gets *Request needs attention*.
@@ -40,6 +41,8 @@ Depends-On: genlayerlabs/genlayer-testing-suite#123
 1. Title is a conventional commit, see [committing.md](committing.md)
 2. Body says why, what changed for contract authors or the VS Code extension, and how it was tested
 3. Link the issue, if any
+4. A `## Delivery Context` section, when present, holds 1 `Depends-On: <ref>` or `Closes <TEAM>-<n>` per line, and
+   every `##` heading is in Title Case
 
 ## Landing
 
