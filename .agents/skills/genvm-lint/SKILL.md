@@ -21,16 +21,19 @@ genvm-lint check <contract.py>
 genvm-lint check <contract.py> --json  # Agent-friendly output
 ```
 
-### Lint only (fast AST checks, ~50ms)
+### Lint only
 ```bash
 genvm-lint lint <contract.py>
 genvm-lint lint <contract.py> --json
 ```
 
-Checks:
-- Forbidden imports (random, os, sys, subprocess, etc.)
-- Non-deterministic calls (time.time, uuid.uuid4)
-- Contract header structure
+Checks, against the SDK of the GenVM line the contract's version line (`# v0.4.0`, `# v0.2.16`) selects:
+- Non-deterministic calls outside `gl.eq_principle.*` / `gl.vm.run_nondet_default`, and messages, contract calls,
+  storage writes or nested blocks inside them
+- `strict_eq` over raw LLM or web output (GL-S03)
+- Public method signatures and storage types
+- Imports that cannot work in GenVM (network, processes, threads)
+- The version line and runner header; the README lists every code
 
 ### Validate only (SDK semantic validation, ~200ms)
 ```bash
@@ -93,7 +96,7 @@ With errors:
 ### Pre-download GenVM artifacts
 ```bash
 genvm-lint download                    # Latest
-genvm-lint download --version v0.2.12  # Specific
+genvm-lint download --version v0.6.0   # Specific GenVM release
 genvm-lint download --list             # Show cached
 ```
 

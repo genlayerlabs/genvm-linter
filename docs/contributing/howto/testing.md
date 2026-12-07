@@ -37,3 +37,8 @@ unauthenticated, so repeated runs from 1 address can hit its rate limit; a pinne
 2. Stub every download and GitHub API call with `monkeypatch`, as `tests/test_artifacts.py` does: the suite must pass
    offline
 3. A bug fix lands with the test that fails without it
+4. Lint rules run against `tests/fixtures/sdk/<line>.tar.xz`, the `genlayer` package of the `py-lib-genlayer-std`
+   runner each line ships; `tests/conftest.py` picks one by the contract's version line as `select_line` would,
+   else by a `fixture-v0.X` runner hash, else v0.4. Refresh a fixture from an extracted runner with
+   `cd <runner dir> && find genlayer -name '*.py' | sort | tar --owner=0 --group=0 --numeric-owner --mtime=2026-01-01 -cJf <fixture> -T -`
+5. `tests/test_validate_real_sdk.py` imports the v0.4 fixture, so it runs on Python 3.12 and later only
