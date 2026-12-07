@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 
 from . import __version__
+from .contract_input import read_contract
 from .lint import _ERROR_CODES, LintResult, lint_contract
 from .output import (
     format_human_lint,
@@ -23,7 +24,7 @@ from .validate.artifacts import (
     list_available_versions,
     list_cached_versions,
 )
-from .validate.sdk_loader import extract_sdk_paths, parse_contract_header
+from .validate.sdk_loader import extract_sdk_paths
 
 # Subcommand names for detecting legacy mode
 SUBCOMMANDS = {
@@ -39,13 +40,24 @@ SUBCOMMANDS = {
 }
 
 
-def print_progress(downloaded: int, total: int):
-    """Print download progress."""
-    if total > 0:
-        percent = min(100, downloaded * 100 // total)
-        mb_down = downloaded / (1024 * 1024)
-        mb_total = total / (1024 * 1024)
-        click.echo(f"\rDownloading: {mb_down:.1f}/{mb_total:.1f} MB ({percent}%)", nl=False)
+class Progress:
+    """Download progress on one line, ended only once something was printed."""
+
+    def __init__(self) -> None:
+        self.shown = False
+
+    def __call__(self, downloaded: int, total: int) -> None:
+        if total > 0:
+            percent = min(100, downloaded * 100 // total)
+            mb_down = downloaded / (1024 * 1024)
+            mb_total = total / (1024 * 1024)
+            click.echo(f"\rDownloading: {mb_down:.1f}/{mb_total:.1f} MB ({percent}%)", nl=False)
+            self.shown = True
+
+    def end(self) -> None:
+        if self.shown:
+            click.echo()
+            self.shown = False
 
 
 def _is_legacy_invocation() -> bool:
@@ -129,19 +141,19 @@ def main():
 def check_cmd(contract, json_output):
     """Run both lint and validate (default workflow)."""
     contract_path = Path(contract)
+    progress_cb = None if json_output else Progress()
 
     # Lint
-    lint_result = lint_contract(contract_path)
+    lint_result = lint_contract(contract_path, progress_callback=progress_cb)
 
     # Validate
-    progress_cb = None if json_output else print_progress
     validate_result = validate_contract(
         contract_path,
         progress_callback=progress_cb,
         soften_sdk_warnings=True,
     )
     if progress_cb:
-        click.echo()  # newline after progress
+        progress_cb.end()
 
     if json_output:
         output = {
@@ -161,8 +173,11 @@ def check_cmd(contract, json_output):
 @click.argument("contract", type=click.Path(exists=True))
 @click.option("--json", "json_output", is_flag=True, help="Output JSON")
 def lint(contract, json_output):
-    """Run fast AST-based safety checks only."""
-    result = lint_contract(Path(contract))
+    """Run the lint checks only, against the SDK of the contract's GenVM line."""
+    progress_cb = None if json_output else Progress()
+    result = lint_contract(Path(contract), progress_callback=progress_cb)
+    if progress_cb:
+        progress_cb.end()
 
     if json_output:
         click.echo(format_json(result.to_dict()))
@@ -177,10 +192,10 @@ def lint(contract, json_output):
 @click.option("--json", "json_output", is_flag=True, help="Output JSON")
 def validate(contract, json_output):
     """Run SDK-based semantic validation."""
-    progress_cb = None if json_output else print_progress
+    progress_cb = None if json_output else Progress()
     result = validate_contract(Path(contract), progress_callback=progress_cb)
     if progress_cb:
-        click.echo()  # newline after progress
+        progress_cb.end()
 
     if json_output:
         click.echo(format_json(result.to_dict()))
@@ -196,10 +211,10 @@ def validate(contract, json_output):
 @click.option("--json", "json_output", is_flag=True, help="Output JSON")
 def schema(contract, output, json_output):
     """Extract ABI schema from contract."""
-    progress_cb = None if json_output else print_progress
+    progress_cb = None if json_output else Progress()
     result = validate_contract(Path(contract), progress_callback=progress_cb)
     if progress_cb:
-        click.echo()  # newline after progress
+        progress_cb.end()
 
     if not result.ok:
         if json_output:
@@ -220,7 +235,7 @@ def schema(contract, output, json_output):
 
 
 @main.command()
-@click.option("--version", "-v", "version", help="GenVM version (e.g., v0.2.12)")
+@click.option("--version", "-v", "version", help="GenVM release (e.g., v0.6.0)")
 @click.option("--list", "list_versions", is_flag=True, help="List cached versions")
 @click.option("--available", is_flag=True, help="List all available versions from GitHub")
 def download(version, list_versions, available):
@@ -275,7 +290,7 @@ def download(version, list_versions, available):
 
 
 @main.command()
-@click.option("--version", "-v", "version", help="GenVM version (e.g., v0.2.12)")
+@click.option("--version", "-v", "version", help="GenVM release (e.g., v0.6.0)")
 @click.option("--output", "-o", type=click.Path(), help="Output directory for stubs")
 @click.option("--list", "list_versions", is_flag=True, help="List cached stub versions")
 def stubs(version, output, list_versions):
@@ -323,7 +338,7 @@ def stubs(version, output, list_versions):
 
 
 @main.command()
-@click.option("--version", "-v", "version", help="GenVM version (e.g., v0.2.12)")
+@click.option("--version", "-v", "version", help="GenVM release (e.g., v0.6.0)")
 @click.option(
     "--contract", "-c", type=click.Path(exists=True), help="Contract file (auto-detect version)"
 )
@@ -336,8 +351,10 @@ def setup(version, contract, json_output):
     """
     # Auto-detect version from contract header if provided
     if contract and not version:
-        deps = parse_contract_header(Path(contract))
-        if not json_output and "py-genlayer" in deps:
+        deps = read_contract(Path(contract)).dependencies
+        if not json_output and any(
+            runner in deps for runner in ("py-genlayer", "py-genlayer-multi")
+        ):
             click.echo("Detected SDK from contract header")
         # Will use version from tarball based on deps
 
@@ -364,11 +381,13 @@ def setup(version, contract, json_output):
         if not json_output:
             click.echo()  # newline after progress
 
-        # Parse contract for dependencies if provided
-        deps = parse_contract_header(Path(contract)) if contract else {}
+        # Parse contract for dependencies and GenVM version if provided
+        contract_input = read_contract(Path(contract)) if contract else None
+        deps = contract_input.dependencies if contract_input else {}
+        sdk_version = contract_input.version_parts() if contract_input else None
 
         # Extract SDK paths
-        sdk_paths, _upgrade_notes = extract_sdk_paths(tarball_path, deps)
+        sdk_paths, _upgrade_notes = extract_sdk_paths(tarball_path, deps, sdk_version)
 
         # Convert to src paths for Pylance
         extra_paths = []
@@ -433,7 +452,8 @@ def typecheck(contract, json_output, strict, show_all):
         click.echo(f"Type checking {contract_path.name}...")
 
     # Parse contract header for SDK version
-    deps = parse_contract_header(contract_path)
+    contract_input = read_contract(contract_path)
+    deps = contract_input.dependencies
 
     # Download SDK if needed
     def progress(downloaded: int, total: int):
@@ -453,7 +473,9 @@ def typecheck(contract, json_output, strict, show_all):
         sys.exit(1)
 
     # Extract SDK paths
-    sdk_paths, _upgrade_notes = extract_sdk_paths(tarball_path, deps)
+    sdk_paths, _upgrade_notes = extract_sdk_paths(
+        tarball_path, deps, contract_input.version_parts()
+    )
     extra_paths = []
     for path in sdk_paths:
         src_path = path / "src" if (path / "src").exists() else path
