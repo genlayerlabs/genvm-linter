@@ -1,4 +1,4 @@
-"""AST-based safety checks for GenLayer contracts."""
+"""Lint checks against the SDK source of the contract's GenVM line."""
 
 from .linter import _ERROR_CODES, LintResult, lint_contract
 

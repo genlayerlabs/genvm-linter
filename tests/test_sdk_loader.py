@@ -10,7 +10,10 @@ from types import ModuleType
 
 import pytest
 
+from genvm_linter.contract_input import ContractInput
+from genvm_linter.lint.sdk_source import resolve_sdk as _REAL_RESOLVE_SDK
 from genvm_linter.validate import artifacts, sdk_loader
+from genvm_linter.validate.catalog import ExecutorLine, RunnerCatalog, version_sort_key
 
 
 def _package(name: str) -> ModuleType:
@@ -476,3 +479,304 @@ def test_generate_stubs_unpacks_extract_sdk_paths(monkeypatch, tmp_path):
         raise AssertionError(f"stub generation still mishandles the tuple: {exc}") from exc
     except Exception:
         pass
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ((0, 2, 16), "1cstd"),
+        ((0, 2, 0), "1cstd"),
+        ((0, 1, 0), "1cstd"),
+        ((0, 0, 1), "1cstd"),
+        ((0, 4, 0), "0vstd"),
+        ((0, 4, 9), "0vstd"),
+        ((0, 3, 0), "0vstd"),
+        ((0, 5, 0), "0vstd"),
+        (None, "0vstd"),
+    ],
+)
+def test_version_line_picks_the_line_of_unpinned_runners(two_line_tree, version, expected):
+    sdk_paths, _notes = sdk_loader.extract_sdk_paths(
+        two_line_tree, {"py-genlayer": "latest"}, version
+    )
+
+    assert [path.name for path in sdk_paths] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "expected"),
+    [
+        ({"py-genlayer": "1aold"}, "v0.2.17"),
+        ({"py-genlayer": "kzcurrent"}, "v0.4.0"),
+        ({"py-genlayer": "latest"}, "v0.4.0"),
+        ({}, "v0.4.0"),
+    ],
+)
+def test_without_a_version_the_pinned_runner_picks_the_line(two_line_tree, dependencies, expected):
+    catalog = sdk_loader.runner_catalog(two_line_tree)
+    line = sdk_loader.select_line(catalog, None, dependencies)
+    assert line is not None
+    assert line.version == expected
+
+
+@pytest.mark.parametrize(
+    ("version", "dependencies", "expected"),
+    [
+        ((0, 1, 0), {"py-genlayer": "kzcurrent"}, "v0.4.0"),
+        ((0, 0, 1), {"py-genlayer-multi": "ysmulti"}, "v0.4.0"),
+        ((0, 1, 0), {"py-genlayer": "1aold"}, "v0.2.17"),
+        ((0, 1, 0), {"py-genlayer": "latest"}, "v0.2.17"),
+        ((0, 1, 0), {}, "v0.2.17"),
+        ((0, 1, 0), {"py-genlayer": "1zunknown"}, "v0.2.17"),
+        ((0, 2, 0), {"py-genlayer": "kzcurrent"}, "v0.2.17"),
+    ],
+)
+def test_a_pre_v02_version_takes_the_line_of_its_pinned_runner(
+    two_line_tree, version, dependencies, expected
+):
+    catalog = sdk_loader.runner_catalog(two_line_tree)
+    line = sdk_loader.select_line(catalog, version, dependencies)
+    assert line is not None
+    assert line.version == expected
+
+
+def _catalog(**lines: dict[str, set[str]]) -> RunnerCatalog:
+    """Lines named like `v0_4_0`, each mapping runner types to the hashes it ships."""
+    built = [
+        ExecutorLine(
+            version.replace("_", "."),
+            {},
+            {runner: frozenset(hashes) for runner, hashes in shipped.items()},
+        )
+        for version, shipped in lines.items()
+    ]
+    return RunnerCatalog(
+        tuple(sorted(built, key=lambda line: version_sort_key(line.version), reverse=True))
+    )
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "expected"),
+    [
+        # the SDK runner decides over a library only another line ships
+        ({"py-lib-x": "only2", "py-genlayer": "only4"}, "v0.4.0"),
+        # a hash 2 lines ship takes the newest of them, not the oldest line that ships neither
+        ({"py-genlayer": "shared"}, "v0.4.0"),
+        # a line of another major is not what Studio would select for a v0.1 contract
+        ({"py-genlayer": "major1"}, "v0.2.0"),
+        ({"py-lib-x": "only2"}, "v0.2.0"),
+    ],
+)
+def test_the_pinned_runners_of_a_pre_v02_version_pick_a_line_of_its_major(dependencies, expected):
+    catalog = _catalog(
+        v1_0_0={"py-genlayer": {"major1"}},
+        v0_4_0={"py-genlayer": {"only4", "shared"}},
+        v0_3_0={"py-genlayer": {"shared"}},
+        v0_2_0={"py-genlayer": {"only2"}, "py-lib-x": {"only2"}},
+    )
+    line = sdk_loader.select_line(catalog, (0, 1, 0), dependencies)
+    assert line is not None
+    assert line.version == expected
+
+
+def _contract(version: str | None, **dependencies: str) -> ContractInput:
+    return ContractInput(source="", dependencies=dependencies, version=version, has_header=True)
+
+
+@pytest.mark.parametrize(
+    ("version", "runner"),
+    [
+        ("v0.4.0", "kzcurrent"),
+        ("v0.2.17", "1aold"),
+        ("v0.1.0", "1aold"),
+        ("v0.1.0", "kzcurrent"),
+        ("v0.1.0", "1zunknown"),
+        (None, "1aold"),
+    ],
+)
+def test_version_diagnostics_accepts_runners_of_the_selected_line(two_line_tree, version, runner):
+    assert (
+        sdk_loader.version_diagnostics(two_line_tree, _contract(version, **{"py-genlayer": runner}))
+        == []
+    )
+
+
+def test_version_diagnostics_rejects_a_major_the_release_does_not_ship(two_line_tree):
+    ((code, msg),) = sdk_loader.version_diagnostics(two_line_tree, _contract("v1.0.0"))
+    assert code == "E028"
+    assert "v0.2.17" in msg
+    assert "v0.4.0" in msg
+
+
+@pytest.mark.parametrize("version", ["v0.3.0", "v0.5.0"])
+def test_version_diagnostics_warns_of_an_unshipped_minor(two_line_tree, version):
+    # GenVM routes by major alone, so the contract runs on the newest line of major 0
+    ((code, msg),) = sdk_loader.version_diagnostics(
+        two_line_tree, _contract(version, **{"py-genlayer": "kzcurrent"})
+    )
+    assert code == "W012"
+    assert f"`{version}`" in msg
+    assert "v0.4.0" in msg
+
+
+def test_version_diagnostics_leave_a_malformed_version_to_lint(two_line_tree):
+    assert sdk_loader.version_diagnostics(two_line_tree, _contract("v0.4")) == []
+
+
+def test_version_diagnostics_rejects_runners_of_another_line(two_line_tree):
+    diagnostics = sdk_loader.version_diagnostics(
+        two_line_tree,
+        _contract("v0.4.0", **{"py-genlayer": "1aold", "py-lib-genlayer-embeddings": "hqemb"}),
+    )
+    assert [code for code, _ in diagnostics] == ["E029"]
+    assert "py-genlayer:1aold belongs to executor v0.2.17" in diagnostics[0][1].replace("`", "")
+
+
+def test_version_diagnostics_blame_the_runner_that_selects_a_pre_v02_line(two_line_tree):
+    ((code, msg),) = sdk_loader.version_diagnostics(
+        two_line_tree,
+        _contract("v0.1.0", **{"py-genlayer": "kzcurrent", "py-lib-genlayer-embeddings": "1demb"}),
+    )
+    assert code == "E029"
+    assert msg.endswith("but the other pinned runners select v0.4.0")
+
+
+def test_an_unshipped_line_skips_sdk_rules(monkeypatch, two_line_tree):
+    from genvm_linter.contract_input import from_source
+    from genvm_linter.lint import sdk_source
+    from genvm_linter.lint.sdk_analysis import sdk_context
+
+    monkeypatch.setattr(sdk_source, "_artifact_source", lambda progress_callback: two_line_tree)
+    monkeypatch.setattr(sdk_source, "resolve_sdk", _REAL_RESOLVE_SDK)
+    ctx = sdk_context(from_source('# v1.0.0\n# { "Depends": "py-genlayer:latest" }\n'))
+    assert ctx.sdk is None
+    assert [code for code, _ in ctx.version_diagnostics] == ["E028"]
+
+
+def test_an_unshipped_minor_is_checked_against_the_newest_line(monkeypatch, two_line_tree):
+    from genvm_linter.contract_input import from_source
+    from genvm_linter.lint import sdk_source
+    from genvm_linter.lint.sdk_analysis import sdk_context
+
+    monkeypatch.setattr(sdk_source, "_artifact_source", lambda progress_callback: two_line_tree)
+    monkeypatch.setattr(sdk_source, "resolve_sdk", _REAL_RESOLVE_SDK)
+    ctx = sdk_context(from_source('# v0.3.0\n# { "Depends": "py-genlayer:latest" }\n'))
+    assert ctx.sdk is not None
+    assert [root.name for root in ctx.sdk.roots] == ["0vstd"]
+    assert [code for code, _ in ctx.version_diagnostics] == ["W012"]
+
+
+def _fixture_files(line: str) -> dict[str, bytes]:
+    from .conftest import FIXTURES
+
+    with tarfile.open(FIXTURES / f"{line}.tar.xz") as archive:
+        return {
+            member.name: archive.extractfile(member).read()  # type: ignore[union-attr]
+            for member in archive.getmembers()
+            if member.isfile()
+        }
+
+
+@pytest.fixture
+def fixture_release(monkeypatch, tmp_path) -> Path:
+    """A prebuilt GenVM tree of a v0.2.17 and a v0.4.0 line, each runner carrying the fixture SDK of its line."""
+    from genvm_linter.lint import sdk_source
+
+    root = _make_usable_prebuilt_root(tmp_path)
+    _write_runner_zip(root, "py-genlayer", "kzcurrent", _depends("py-lib-genlayer-std:0vstd"))
+    _write_runner_zip(root, "py-lib-genlayer-std", "0vstd", _fixture_files("v0.4"))
+    _write_runner_tar(
+        root,
+        "py-genlayer",
+        "1aold",
+        _depends("py-lib-genlayer-std:1cstd"),
+        legacy_version="v0.2.17",
+    )
+    _write_runner_tar(
+        root, "py-lib-genlayer-std", "1cstd", _fixture_files("v0.2"), legacy_version="v0.2.17"
+    )
+    legacy = root / "executor" / "v0.2.17" / "data"
+    legacy.mkdir(parents=True)
+    (legacy / "all.json").write_text(
+        json.dumps({"py-genlayer": ["1aold"], "py-lib-genlayer-std": ["1cstd"]})
+    )
+    (legacy / "latest.json").write_text(
+        json.dumps({"py-genlayer": "1aold", "py-lib-genlayer-std": "1cstd"})
+    )
+    current = root / "executor" / "v0.4.0" / "data"
+    current.mkdir(parents=True)
+    (current / "all.json").write_text(
+        json.dumps(
+            {
+                name: {"latest": runner_hash, "versions": {runner_hash: {}}}
+                for name, runner_hash in (
+                    ("py-genlayer", "kzcurrent"),
+                    ("py-lib-genlayer-std", "0vstd"),
+                )
+            }
+        )
+    )
+
+    def no_download(*args, **kwargs):
+        raise AssertionError("the prebuilt tree must be used without a download")
+
+    _clear_source_environment(monkeypatch)
+    monkeypatch.setenv(artifacts.GENVM_PREBUILT_DIR_ENV, str(root))
+    monkeypatch.setattr(artifacts, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(artifacts, "download_artifacts", no_download)
+    monkeypatch.setattr(sdk_source, "_artifact_cache", {})
+    monkeypatch.setattr(sdk_source, "resolve_sdk", _REAL_RESOLVE_SDK)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("header", "body", "expected"),
+    [
+        ("v0.4", "class C(gl.contract.Contract):", []),
+        ("v0.3", "class C(gl.contract.Contract):", ["W012"]),
+        ("v0.2", "class C(gl.Contract):", []),
+        ("v0.4", "class C(gl.Contract):", ["E030"]),
+        ("v0.3", "class C(gl.Contract):", ["E030", "W012"]),
+        ("v0.2", "class C(gl.contract.Contract):", ["E030"]),
+    ],
+)
+def test_lint_resolves_and_extracts_the_sdk_of_the_contract_line(
+    fixture_release, tmp_path, header, body, expected
+):
+    from genvm_linter.lint.linter import lint_contract
+
+    from .contracts import HEADERS
+
+    path = tmp_path / "contract.py"
+    path.write_text(
+        HEADERS[header].replace(":test", ":latest")
+        + f"\n{body}\n    def __init__(self):\n        pass\n"
+    )
+    result = lint_contract(path)
+    assert [w["code"] for w in result.warnings] == expected
+    assert result.ok is ("E030" not in expected)
+
+
+@pytest.mark.parametrize(
+    ("runner", "body", "expected"),
+    [
+        ("kzcurrent", "import genlayer as gl\n\nclass C(gl.contract.Contract):", []),
+        ("1aold", "from genlayer import *\n\nclass C(gl.Contract):", []),
+        ("latest", "from genlayer import *\n\nclass C(gl.Contract):", []),
+        ("latest", "import genlayer as gl\n\nclass C(gl.contract.Contract):", ["E030"]),
+        ("1zunknown", "from genlayer import *\n\nclass C(gl.Contract):", ["W100"]),
+    ],
+)
+def test_lint_checks_a_pre_v02_version_against_the_line_of_its_pinned_runner(
+    fixture_release, tmp_path, runner, body, expected
+):
+    # Studio selects a v0.0/v0.1 contract by its runner hash; without a shipped one it is v0.2
+    from genvm_linter.lint.linter import lint_contract
+
+    path = tmp_path / "contract.py"
+    path.write_text(
+        f'# v0.1.0\n# {{ "Depends": "py-genlayer:{runner}" }}\n{body}\n'
+        "    def __init__(self):\n        pass\n"
+    )
+    result = lint_contract(path)
+    assert [w["code"] for w in result.warnings] == expected

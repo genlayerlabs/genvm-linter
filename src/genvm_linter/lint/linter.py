@@ -1,10 +1,13 @@
-"""Main linter combining all AST-based checks."""
+"""Main linter combining all lint checks."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..contract_input import read_contract
 from .safety import check_safety
+from .sdk_analysis import sdk_context
 from .structure import check_structure
 
 # Codes that are always errors regardless of "E" prefix convention.
@@ -30,12 +33,16 @@ class LintResult:
         return result
 
 
-def lint_contract(contract_path: Path | str) -> LintResult:
+def lint_contract(
+    contract_path: Path | str,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> LintResult:
     """
-    Run all AST-based lint checks on a contract.
+    Run all lint checks on a contract.
 
     Args:
-        contract_path: Path to the contract file
+        contract_path: A contract file, or a multi-file contract's directory or `.zip`
+        progress_callback: Optional callback for the download of the GenVM release
 
     Returns:
         LintResult with warnings
@@ -48,12 +55,21 @@ def lint_contract(contract_path: Path | str) -> LintResult:
             warnings=[{"code": "E100", "msg": f"Contract not found: {contract_path}"}],
         )
 
-    source = contract_path.read_text()
+    try:
+        contract = read_contract(contract_path)
+    except Exception as e:  # a damaged archive raises from zlib, zipfile or the codec alike
+        return LintResult(
+            ok=False,
+            warnings=[{"code": "E101", "msg": f"Error reading contract: {e}"}],
+        )
+    source = contract.source
     all_warnings: list[dict[str, Any]] = []
     checks_passed = 0
 
+    ctx = sdk_context(contract, progress_callback)
+
     # Run safety checks
-    safety_warnings = check_safety(source)
+    safety_warnings = check_safety(source, ctx)
     if safety_warnings:
         for w in safety_warnings:
             all_warnings.append(
@@ -68,7 +84,7 @@ def lint_contract(contract_path: Path | str) -> LintResult:
         checks_passed += 1
 
     # Run structure checks
-    structure_warnings = check_structure(source)
+    structure_warnings = check_structure(source, ctx, contract)
     if structure_warnings:
         for w in structure_warnings:
             all_warnings.append(

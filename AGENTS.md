@@ -24,12 +24,13 @@ a task has a how-to, a design question has an explanation
 | Path | Holds |
 |---|---|
 | `src/genvm_linter/cli.py` | Click CLI: `check`, `lint`, `validate`, `schema`, `typecheck`, `setup`, `stubs`, `download`, `cache`; legacy VS Code mode |
-| `src/genvm_linter/lint/` | Layer 1, AST checks: `safety.py` forbidden imports, non-determinism and GL-S rules, `structure.py` header and contract structure |
+| `src/genvm_linter/lint/` | Layer 1, lint: `interp.py` runs the contract on abstract values with the SDK source, `sdk_analysis.py` turns that into non-determinism and GL-S rules, `safety.py` imports and calls, `structure.py` header, public methods, storage |
+| `src/genvm_linter/contract_input.py` | Reads a contract file, multi-file directory or `.zip`: main module, runner, GenVM version |
 | `src/genvm_linter/validate/` | Layer 2, SDK validation: `artifacts.py` downloads and caches GenVM releases, `catalog.py` resolves runners from executor indexes, `sdk_loader.py` loads the SDK, `validator.py` validates and extracts the schema |
 | `src/genvm_linter/output.py` | Human, JSON and VS Code formatters |
-| `src/genvm_linter/stubs.py` | SDK type stubs and Pyright setup for `typecheck`, `setup` and `stubs` |
+| `src/genvm_linter/stubs.py` | `stubs`: the release's SDK sources written out as `.pyi` |
 | `src/genvm_linter/linter.py`, `rules/` | Backwards-compatible `GenVMLinter` API for Studio |
-| `tests/` | Offline unit tests |
+| `tests/` | Offline unit tests; `tests/fixtures/sdk/` holds the standard library of each GenVM line |
 | `support/scripts/` | Release tooling and branch policy |
 | `support/ci/` | Data read by CI, such as `ACTIVE_DEV_BRANCH` |
 | `.agents/skills/` | Agent skills; `genvm-lint` is for linting contracts with the published CLI, not for changing this repository |
