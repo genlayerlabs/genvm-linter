@@ -8,11 +8,9 @@ Why releases move through 2 branches per line, and why only fast-forwards. The s
 | Branch | Line |
 |---|---|
 | `v0.11` | Current stable; tags `v0.11.Z` |
-| `v0.11-dev` | Integration for the `v0.11` line; new work targets it, `main` follows it (currently `v0.11-dev`) |
-
-`v0.11` holds the `0.11.0` release commit, which predates this flow and is not in `v0.11-dev`: merge `v0.11` into
-`v0.11-dev` before the first final, see [release.md](../howto/releasing/release.md#recovery). No `v0.12-dev` exists
-yet; opening it is a maintainer decision, see [new-line.md](../howto/releasing/new-line.md)
+| `v0.11-dev` | Integration for patches of `v0.11` |
+| `v0.12` | Next stable; tags `v0.12.Z` |
+| `v0.12-dev` | Integration for the `v0.12` line; new work targets it, `main` follows it (currently `v0.12-dev`) |
 
 `support/ci/ACTIVE_DEV_BRANCH` names the branch `main` is fast-forwarded from and PRs against `main` are retargeted to.
 It does not decide where a PR belongs, see [pr.md](../howto/pr.md#target-branch)
