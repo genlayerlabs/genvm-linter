@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.12.0-rc.1 (2026-12-09)
+
+### Continuous Integration
+
+- Make v0.12-dev the active line 🔧
+  ([`041efd2`](https://github.com/genlayerlabs/genvm-linter/commit/041efd22c75ba82319b4ddb572138a642e4aa6fd))
+
+
 ## v0.11.1-rc.2 (2026-09-03)
 
 ### Bug Fixes
